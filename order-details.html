@@ -387,7 +387,7 @@ async function finishOrderAction() {
         // 1. Fetch Fees & Commissions from Respective Tables in Parallel
         const [settingsRes, custRes] = await Promise.all([
             _supabase.from('app_settings').select('rider_commission').eq('id', 1).single(),
-            _supabase.from('customers').select('city, area').eq('phone', currentOrderData.customer_phone).maybeSingle()
+            _supabase.from('customers').select('id, city, area').eq('phone', currentOrderData.customer_phone).maybeSingle()
         ]);
 
         if (settingsRes.error) throw new Error("Settings fetch fail: " + settingsRes.error.message);
@@ -457,8 +457,12 @@ async function finishOrderAction() {
 
         if (fetchErr) throw new Error("Wallets Check Error: " + fetchErr.message);
 
+        // Customer ID safe tarike se fetch karna
+        const customerId = custRes.data ? custRes.data.id : null; 
+
         if (existingWallet) {
             const { error: updateErr } = await _supabase.from('wallets').update({
+                customer_id: customerId, // 👈 YEH LINE ADD KI HAI
                 current_balance: bal,
                 updated_at: new Date().toISOString()
             }).eq('customer_phone', currentOrderData.customer_phone);
@@ -466,6 +470,7 @@ async function finishOrderAction() {
             if (updateErr) throw new Error("Customer Wallet Update Error: " + updateErr.message);
         } else {
             const { error: insertErr } = await _supabase.from('wallets').insert([{
+                customer_id: customerId, // 👈 YEH LINE ADD KI HAI
                 customer_phone: currentOrderData.customer_phone,
                 current_balance: bal,
                 updated_at: new Date().toISOString()
