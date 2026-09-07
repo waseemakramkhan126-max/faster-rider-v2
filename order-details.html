@@ -449,32 +449,56 @@ async function finishOrderAction() {
         if (orderErr) throw new Error("Orders Table Error: " + orderErr.message);
 
         // 4. Sync CUSTOMER'S WALLET
+        // Yahan 'id' ke sath 'customer_id' ko bhi select kiya hai taake purani ID ka pata chal sake
         const { data: existingWallet, error: fetchErr } = await _supabase
             .from('wallets')
-            .select('id')
+            .select('id, customer_id') 
             .eq('customer_phone', currentOrderData.customer_phone)
             .maybeSingle();
 
         if (fetchErr) throw new Error("Wallets Check Error: " + fetchErr.message);
 
-        // Customer ID safe tarike se fetch karna
-        const customerId = custRes.data ? custRes.data.id : null; 
+        // Agar customers fetch karne me koi internal error aaya tha toh usko console me dekh saktay hain
+        if (custRes.error) console.error("Customer Fetch Error:", custRes.error.message);
+
+        // 👈 SMART CUSTOMER ID FETCH:
+        // 1. Agar customers table se mili (custRes.data.id) toh wo use karo
+        // 2. Warna agar wallet pehle se mojood hai, toh uski purani ID (existingWallet.customer_id) bacha lo
+        // 3. Warna agar orders table me ID mojood thi toh wo use karo
+        const customerId = (custRes.data && custRes.data.id) 
+                            ? custRes.data.id 
+                            : (existingWallet && existingWallet.customer_id) 
+                                ? existingWallet.customer_id 
+                                : (currentOrderData.customer_id || null);
 
         if (existingWallet) {
-            const { error: updateErr } = await _supabase.from('wallets').update({
-                customer_id: customerId, // 👈 YEH LINE ADD KI HAI
+            // Update ka Data alag se banayen
+            const updatePayload = {
                 current_balance: bal,
                 updated_at: new Date().toISOString()
-            }).eq('customer_phone', currentOrderData.customer_phone);
+            };
+            
+            // Sirf tab updatePayload me customer_id daalein jab valid ID ho (null overwrite hone se bach jayega)
+            if (customerId) {
+                updatePayload.customer_id = customerId;
+            }
+
+            const { error: updateErr } = await _supabase.from('wallets').update(updatePayload).eq('customer_phone', currentOrderData.customer_phone);
 
             if (updateErr) throw new Error("Customer Wallet Update Error: " + updateErr.message);
         } else {
-            const { error: insertErr } = await _supabase.from('wallets').insert([{
-                customer_id: customerId, // 👈 YEH LINE ADD KI HAI
+            // Insert ka Data
+            const insertPayload = {
                 customer_phone: currentOrderData.customer_phone,
                 current_balance: bal,
                 updated_at: new Date().toISOString()
-            }]);
+            };
+            
+            if (customerId) {
+                insertPayload.customer_id = customerId;
+            }
+
+            const { error: insertErr } = await _supabase.from('wallets').insert([insertPayload]);
 
             if (insertErr) throw new Error("Customer Wallet Insert Error: " + insertErr.message);
         }
