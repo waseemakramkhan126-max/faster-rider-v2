@@ -7,6 +7,7 @@
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./r2-upload.js"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
 body { font-family: 'Plus Jakarta Sans', sans-serif; background: #0b141a; color: white; margin:0; }
@@ -316,15 +317,15 @@ async function uploadConfirmedPhoto(){
         // Final Total Calculation (Ab DC kabhi zero nahi hoga agar area mein fee hai toh)
         const finalTotal = shopBill + dc + prev;
 
-        const path = `bill_${Date.now()}.jpg`;
-
-        const { data: uploadData, error: uploadErr } = await _supabase.storage.from('order-files').upload(path, finalBlob);
-
-        if (uploadErr) {
-            throw new Error("Image Upload Fail Ho Gayi: " + uploadErr.message);
-        }
-
-        const url = `${SB_URL}/storage/v1/object/public/order-files/${path}`;
+        // Bill photo Cloudflare R2 mein upload hoti hai.
+        // Supabase mein sirf public URL aur order details save hoti hain.
+        const billFile = new File([finalBlob], `bill_${orderId}_${Date.now()}.jpg`, {
+            type: finalBlob.type || 'image/jpeg'
+        });
+        const url = await uploadToR2(billFile, 'order-media', {
+            mediaType: 'image',
+            maxSizeMB: 15
+        });
 
         const { error: updateErr } = await _supabase.from('orders').update({
             item_price: shopBill,
