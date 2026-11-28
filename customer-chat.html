@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js"></script>
+    <script src="./r2-upload.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
         body { font-family: 'Plus Jakarta Sans', sans-serif; height: 100dvh; }
@@ -177,11 +178,18 @@
         async function uploadFile(input) {
             const file = input.files[0];
             if(!file) return;
-            const name = `orders/img_${Date.now()}.jpg`;
-            const { data, error } = await _supabase.storage.from('order-files').upload(name, file);
-            if(data) {
-                const { data: urlData } = _supabase.storage.from('order-files').getPublicUrl(name);
-                sendMsg('image', '', urlData.publicUrl);
+            try {
+                const publicUrl = await uploadToR2(file, 'chat-media', {
+                    idFolder: orderId,
+                    mediaType: 'image',
+                    maxSizeMB: 15
+                });
+                await sendMsg('image', '', publicUrl);
+            } catch (err) {
+                console.error('R2 image upload failed:', err);
+                alert('Image upload nahi ho saki: ' + (err.message || err));
+            } finally {
+                input.value = '';
             }
         }
 
@@ -216,12 +224,17 @@
                             const outData = ffmpeg.FS('readFile', 'output.mp3');
                             const mp3Blob = new Blob([outData.buffer], { type: 'audio/mpeg' });
 
-                            const name = `orders/voice_r_${Date.now()}.mp3`;
-                            const { data } = await _supabase.storage.from('order-files').upload(name, mp3Blob);
-                            if (data) {
-                                const { data: urlData } = _supabase.storage.from('order-files').getPublicUrl(name);
-                                sendMsg('voice', '', urlData.publicUrl);
-                            }
+                            const voiceFile = new File(
+                                [mp3Blob],
+                                `voice_r_${orderId}_${Date.now()}.mp3`,
+                                { type: 'audio/mpeg' }
+                            );
+                            const publicUrl = await uploadToR2(voiceFile, 'chat-media', {
+                                idFolder: orderId,
+                                mediaType: 'voice',
+                                maxSizeMB: 15
+                            });
+                            await sendMsg('voice', '', publicUrl);
                         } catch (convErr) {
                             console.error("Audio conversion failed:", convErr);
                             alert("Convert Error: " + (convErr.message || convErr.toString()));
