@@ -16,19 +16,15 @@ let mediaRecorder;
 let audioChunks = [];
 let recordingTimer = null;
 let recordingStart = null;
-
 let selectionMode = false;
 let selectedIds = new Set();
 let pendingMsgId = null;
 let confirmCb = null;
-
 let editorState = {
     canvas: null, ctx: null, img: null, file: null,
     tool: 'pen', color: '#ef4444', lineWidth: 4,
-    drawing: false, startX: 0, startY: 0,
-    history: []
+    drawing: false, startX: 0, startY: 0, history: []
 };
-
 let cameraStream = null;
 let cameraFacing = 'environment';
 
@@ -37,16 +33,13 @@ let cameraFacing = 'environment';
 // ================================================================
 const CACHE_KEY = 'chat_cache_' + orderId;
 const MAX_CACHE = 200;
-
 function readCache() {
     try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || []; }
     catch { return []; }
 }
 function writeCache(arr) {
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(arr.slice(-MAX_CACHE))); }
-    catch {
-        try { localStorage.setItem(CACHE_KEY, JSON.stringify(arr.slice(-50))); } catch {}
-    }
+    catch { try { localStorage.setItem(CACHE_KEY, JSON.stringify(arr.slice(-50))); } catch {} }
 }
 function lastTs(arr) {
     let mx = null;
@@ -106,21 +99,19 @@ function hideProgress() {
 }
 
 // ================================================================
-//  Upload Wrapper with Progress
+//  Upload Wrapper
 // ================================================================
 async function uploadToR2WithProgress(file, opts = {}) {
     const onProgress = opts.onProgress || (() => {});
     const mb = file.size / (1024 * 1024);
-    const estMs = Math.max(2000, mb * 500); // ~2 MB/s assumption
+    const estMs = Math.max(2000, mb * 500);
     const started = Date.now();
     let realP = null;
-
     const tick = setInterval(() => {
         if (realP !== null) { onProgress(realP); return; }
         const pct = Math.min(92, ((Date.now() - started) / estMs) * 92);
         onProgress(Math.max(1, pct));
     }, 200);
-
     try {
         const url = await uploadToR2(file, 'chat-media', {
             idFolder: opts.idFolder,
@@ -134,10 +125,7 @@ async function uploadToR2WithProgress(file, opts = {}) {
         clearInterval(tick);
         onProgress(100);
         return url;
-    } catch (e) {
-        clearInterval(tick);
-        throw e;
-    }
+    } catch (e) { clearInterval(tick); throw e; }
 }
 
 // ================================================================
@@ -158,12 +146,11 @@ function renderBubble(m) {
                     : m.type === 'video' ? 'Uploading video'
                     : m.type === 'voice' ? 'Uploading voice'
                     : 'Uploading file';
-        mediaHtml = `
-            <div class="uploading-preview">
-                <span class="uploading-spinner"></span>
-                <span class="uploading-label">${label}${m._fileName ? ' · ' + escapeHtml(m._fileName) : ''} (${formatSize(m._fileSize)})</span>
-                <div class="uploading-bar-track"><div class="uploading-bar" style="width:${m.progress || 0}%"></div></div>
-            </div>`;
+        mediaHtml = `<div class="uploading-preview">
+            <span class="uploading-spinner"></span>
+            <span class="uploading-label">${label}${m._fileName ? ' · ' + escapeHtml(m._fileName) : ''} (${formatSize(m._fileSize)})</span>
+            <div class="uploading-bar-track"><div class="uploading-bar" style="width:${m.progress || 0}%"></div></div>
+        </div>`;
     } else if (failed) {
         mediaHtml = `<div class="uploading-preview"><span class="uploading-label" style="color:#dc2626">⚠ Upload failed</span></div>`;
     } else if (m.type === 'image' && m.file_url) {
@@ -190,7 +177,6 @@ function renderBubble(m) {
             </div>
         </div>`;
 }
-
 function renderAll(arr) {
     const box = document.getElementById('chatBox');
     box.innerHTML = arr.map(renderBubble).join('');
@@ -209,7 +195,7 @@ function updateBubbleProgress(id, pct) {
 }
 
 // ================================================================
-//  Load Messages (cache + new only)
+//  Load Messages
 // ================================================================
 let fetching = false;
 async function loadMessages() {
@@ -218,18 +204,14 @@ async function loadMessages() {
     if (cache.length) renderAll(cache);
     if (fetching) return;
     fetching = true;
-
     try {
         let q = _supabase.from('order_chats').select('*')
             .eq('order_id', orderId).order('created_at', { ascending: true });
-
         const since = lastTs(cache);
         if (since) q = q.gte('created_at', since);
         else q = q.limit(MAX_CACHE);
-
         const { data, error } = await q;
         if (error) throw error;
-
         if (data && data.length) {
             const ids = new Set(cache.map(m => m.id));
             const fresh = data.filter(m => !ids.has(m.id));
@@ -249,29 +231,25 @@ async function loadMessages() {
 }
 
 // ================================================================
-//  Send Text (optimistic)
+//  Send
 // ================================================================
 async function sendMsg(type, content = '', fUrl = null) {
     if (type !== 'text') { await sendUploadedMedia(type, fUrl, content); return; }
-
     const inp = document.getElementById('msgInp');
     const text = content || inp.value.trim();
     if (!text) return;
-
     const tempId = 'tmp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
     appendBubble({
         id: tempId, sender_phone: riderPhone, message: text, type: 'text',
         file_url: null, status: 'sending', created_at: new Date().toISOString()
     });
     inp.value = ''; inp.style.height = '36px'; toggleButtons();
-
     try {
         const { data, error } = await _supabase.from('order_chats').insert([{
             order_id: orderId, sender_phone: riderPhone, message: text,
             type: 'text', file_url: null, status: 'sent'
         }]).select().single();
         if (error) throw error;
-
         document.querySelector(`[data-mid="${tempId}"]`)?.remove();
         const cache = readCache();
         if (!cache.some(m => m.id === data.id)) {
@@ -283,7 +261,6 @@ async function sendMsg(type, content = '', fUrl = null) {
         if (el) el.classList.add('failed');
     }
 }
-
 async function sendUploadedMedia(type, url, messageText = '') {
     try {
         const { data, error } = await _supabase.from('order_chats').insert([{
@@ -291,19 +268,15 @@ async function sendUploadedMedia(type, url, messageText = '') {
             type, file_url: url, status: 'sent'
         }]).select().single();
         if (error) throw error;
-
         const cache = readCache();
         if (!cache.some(m => m.id === data.id)) {
             cache.push(data); writeCache(cache); appendBubble(data);
         }
-    } catch (e) {
-        console.error('sendUploadedMedia:', e);
-        alert('Send failed: ' + e.message);
-    }
+    } catch (e) { console.error('sendUploadedMedia:', e); alert('Send failed: ' + e.message); }
 }
 
 // ================================================================
-//  File Picker & Upload
+//  File Picker
 // ================================================================
 function openAttachmentMenu() { document.getElementById('attachMenu').classList.remove('hidden'); }
 function pickFile(accept) {
@@ -320,11 +293,9 @@ async function handleFilePick(input) {
         await uploadAndSend(file, type);
     }
 }
-
 async function uploadAndSend(file, type) {
     const tempId = 'tmp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
     const previewUrl = (type === 'image' || type === 'video') ? URL.createObjectURL(file) : null;
-
     appendBubble({
         id: tempId, sender_phone: riderPhone,
         message: type === 'document' ? file.name : '',
@@ -332,13 +303,11 @@ async function uploadAndSend(file, type) {
         _fileName: file.name, _fileSize: file.size,
         created_at: new Date().toISOString()
     });
-
     const label = type === 'image' ? 'Uploading image'
                 : type === 'video' ? 'Uploading video'
                 : type === 'voice' ? 'Uploading voice'
                 : 'Uploading document';
     showProgress(`${label} · ${formatSize(file.size)}`, 0);
-
     try {
         const url = await uploadToR2WithProgress(file, {
             idFolder: orderId, mediaType: type, maxSizeMB: 25,
@@ -346,7 +315,6 @@ async function uploadAndSend(file, type) {
         });
         updateProgress(100, 'Done');
         setTimeout(hideProgress, 350);
-
         document.querySelector(`[data-mid="${tempId}"]`)?.remove();
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         await sendUploadedMedia(type, url, type === 'document' ? file.name : '');
@@ -370,7 +338,6 @@ async function handleVoice() {
     const mic = document.getElementById('voiceBtn');
     const dot = document.getElementById('statusDot');
     const txt = document.getElementById('statusText');
-
     if (!mediaRecorder || mediaRecorder.state === 'inactive') {
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -381,7 +348,6 @@ async function handleVoice() {
             });
             audioChunks = [];
             mediaRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
-
             mediaRecorder.onstop = async () => {
                 clearInterval(recordingTimer);
                 txt.innerText = 'Preparing...';
@@ -394,7 +360,6 @@ async function handleVoice() {
                 dot.classList.replace('status-active', 'status-online');
                 txt.innerText = 'Online';
             };
-
             mediaRecorder.start();
             mic.classList.add('mic-active');
             dot.classList.replace('status-online', 'status-active');
@@ -449,7 +414,6 @@ function capturePhoto() {
         openEditorForFile(file);
     }, 'image/jpeg', 0.92);
 }
-
 // ================================================================
 //  Image Editor
 // ================================================================
@@ -468,7 +432,6 @@ function openEditorForFile(file) {
             canvas.style.height = canvas.height + 'px';
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
             editorState = {
                 canvas, ctx, img, file,
                 tool: 'pen', color: '#ef4444', lineWidth: 4,
@@ -488,18 +451,15 @@ function closeEditor() {
                     tool: 'pen', color: '#ef4444', lineWidth: 4,
                     drawing: false, startX: 0, startY: 0, history: [] };
 }
-
 function attachEditorEvents() {
     const canvas = editorState.canvas;
     if (canvas._attached) return;
     canvas._attached = true;
-
     const getPos = e => {
         const rect = canvas.getBoundingClientRect();
         const p = e.touches ? e.touches[0] : e.changedTouches ? e.changedTouches[0] : e;
         return { x: p.clientX - rect.left, y: p.clientY - rect.top };
     };
-
     const start = e => {
         e.preventDefault();
         const pos = getPos(e);
@@ -508,7 +468,6 @@ function attachEditorEvents() {
         editorState.startY = pos.y;
         editorState.history.push(editorState.ctx.getImageData(0, 0, canvas.width, canvas.height));
         if (editorState.history.length > 30) editorState.history.shift();
-
         if (editorState.tool === 'text') {
             const t = prompt('Enter text:');
             if (t) {
@@ -533,7 +492,6 @@ function attachEditorEvents() {
             ctx.lineJoin = 'round';
         }
     };
-
     const move = e => {
         if (!editorState.drawing) return;
         e.preventDefault();
@@ -542,15 +500,12 @@ function attachEditorEvents() {
             editorState.ctx.lineTo(pos.x, pos.y);
             editorState.ctx.stroke();
         } else {
-            // restore last snapshot then draw shape
             const snap = editorState.history[editorState.history.length - 1];
             editorState.ctx.putImageData(snap, 0, 0);
             drawShape(pos);
         }
     };
-
     const end = () => { editorState.drawing = false; };
-
     canvas.addEventListener('mousedown', start);
     canvas.addEventListener('mousemove', move);
     canvas.addEventListener('mouseup', end);
@@ -559,7 +514,6 @@ function attachEditorEvents() {
     canvas.addEventListener('touchmove', move, { passive: false });
     canvas.addEventListener('touchend', end);
 }
-
 function drawShape(pos) {
     const { ctx, tool, color, lineWidth, startX: sx, startY: sy } = editorState;
     ctx.strokeStyle = color;
@@ -567,7 +521,6 @@ function drawShape(pos) {
     ctx.lineWidth = lineWidth;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-
     if (tool === 'arrow') {
         ctx.beginPath();
         ctx.moveTo(sx, sy);
@@ -591,7 +544,6 @@ function drawShape(pos) {
         ctx.stroke();
     }
 }
-
 function undoDraw() {
     if (editorState.history.length > 1) {
         editorState.history.pop();
@@ -605,8 +557,6 @@ function clearDraw() {
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)];
 }
-
-// Editor toolbar events (attached once)
 document.addEventListener('click', e => {
     if (e.target.closest('[data-tool]')) {
         document.querySelectorAll('[data-tool]').forEach(b => b.classList.remove('active'));
@@ -619,7 +569,6 @@ document.addEventListener('click', e => {
         editorState.color = e.target.closest('[data-color]').dataset.color;
     }
 });
-
 function sendEditedImage() {
     const canvas = editorState.canvas;
     canvas.toBlob(async blob => {
@@ -630,7 +579,7 @@ function sendEditedImage() {
 }
 
 // ================================================================
-//  Message Actions (Edit / Delete / Select)
+//  Message Actions
 // ================================================================
 function showMsgActions(id, canEdit) {
     pendingMsgId = id;
@@ -641,7 +590,6 @@ function closeActionSheet() {
     document.getElementById('msgActionSheet').classList.add('hidden');
     pendingMsgId = null;
 }
-
 function editMessage() {
     const id = pendingMsgId;
     closeActionSheet();
@@ -652,7 +600,6 @@ function editMessage() {
     if (newText === null) return;
     const trimmed = newText.trim();
     if (!trimmed || trimmed === msg.message) return;
-
     (async () => {
         const { data, error } = await _supabase.from('order_chats')
             .update({ message: trimmed }).eq('id', id).select().single();
@@ -663,7 +610,6 @@ function editMessage() {
         if (el) el.outerHTML = renderBubble(data);
     })();
 }
-
 function deleteOne() {
     const id = pendingMsgId;
     closeActionSheet();
@@ -674,7 +620,6 @@ function deleteOne() {
         document.querySelector(`[data-mid="${id}"]`)?.remove();
     });
 }
-
 function startSelection() {
     const id = pendingMsgId;
     closeActionSheet();
@@ -686,7 +631,6 @@ function startSelection() {
     updateSelectionUI();
     renderAll(readCache());
 }
-
 function cancelSelection() {
     selectionMode = false;
     selectedIds.clear();
@@ -694,11 +638,9 @@ function cancelSelection() {
     document.getElementById('headerInfo').style.display = '';
     renderAll(readCache());
 }
-
 function updateSelectionUI() {
     document.getElementById('selectionCount').textContent = selectedIds.size + ' selected';
 }
-
 function deleteSelected() {
     if (!selectedIds.size) return;
     const ids = Array.from(selectedIds);
@@ -711,8 +653,6 @@ function deleteSelected() {
         cancelSelection();
     });
 }
-
-// Chat box event delegation
 document.getElementById('chatBox').addEventListener('click', e => {
     const bubble = e.target.closest('[data-mid]');
     if (!bubble) return;
@@ -723,7 +663,6 @@ document.getElementById('chatBox').addEventListener('click', e => {
         updateSelectionUI();
     }
 });
-
 let pressTimer = null;
 function startPress(e) {
     const bubble = e.target.closest('[data-mid]');
@@ -737,7 +676,6 @@ function startPress(e) {
             showMsgActions(id, canEdit);
         }, 550);
     } else {
-        // non-text bubbles: still allow delete/select via long-press
         pressTimer = setTimeout(() => {
             const id = bubble.dataset.mid;
             const msg = readCache().find(m => m.id === id);
@@ -759,8 +697,6 @@ document.getElementById('chatBox').addEventListener('contextmenu', e => {
     const canEdit = msg.sender_phone === riderPhone && msg.type === 'text' && !!msg.message;
     showMsgActions(id, canEdit);
 });
-
-// Confirm
 function showConfirm(title, text, cb) {
     document.getElementById('confirmTitle').textContent = title;
     document.getElementById('confirmText').textContent = text;
@@ -822,7 +758,6 @@ function toggleButtons() {
     document.getElementById('sendBtn').classList.toggle('hidden', v === '');
     document.getElementById('voiceBtn').classList.toggle('hidden', v !== '');
 }
-
 if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', () => {
         const f = document.querySelector('footer');
@@ -832,7 +767,7 @@ if (window.visualViewport) {
 }
 
 // ================================================================
-//  Order info + boot
+//  Boot
 // ================================================================
 async function getOrderInfo() {
     try {
@@ -843,9 +778,4 @@ async function getOrderInfo() {
 }
 getOrderInfo();
 loadMessages();
-
-/* ===== CRITICAL FIX: modal overlay hidden override ===== */
-.modal-overlay.hidden {
-    display: none !important;
-    pointer-events: none !important;
-}
+// ==== FILE KA AAKHRI LINE YAHI HAI - iske baad kuch nahi hona chahiye ====
