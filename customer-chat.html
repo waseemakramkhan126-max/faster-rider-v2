@@ -8,466 +8,172 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="./r2-upload.js"></script>
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
-        body { font-family: 'Plus Jakarta Sans', sans-serif; height: 100dvh; }
-        .chat-bg { background-color: #e5ddd5; background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png'); background-attachment: fixed; }
-        .bubble-in, .bubble-out { max-width: 85%; word-wrap: break-word; overflow-wrap: break-word; word-break: break-all; }
-        .bubble-in { background: white; border-radius: 0 15px 15px 15px; align-self: flex-start; box-shadow: 0 1px 1px rgba(0,0,0,0.1); }
-        .bubble-out { background: #dcf8c6; border-radius: 15px 0 15px 15px; align-self: flex-end; box-shadow: 0 1px 1px rgba(0,0,0,0.1); }
-
-        .status-dot { width: 8px; height: 8px; border-radius: 50%; transition: all 0.3s ease; }
-        .status-online { background-color: #4ade80; box-shadow: 0 0 5px #4ade80; }
-        .status-active { background-color: #ef4444; animation: pulse-red 1s infinite; box-shadow: 0 0 8px #ef4444; }
-
-        @keyframes pulse-red { 0% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.3); opacity: 0.7; } 100% { transform: scale(1); opacity: 1; } }
-        .mic-active { background-color: #ef4444 !important; animation: pulse-red 1s infinite; }
-        #chatBox { scroll-behavior: smooth; overflow-y: auto; flex: 1 1 0%; }
-        .animate-pop { animation: pop 0.2s ease-out; }
-        @keyframes pop { 0% { transform: scale(0.9); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
-        .tick-blue { color: #34b7f1; }
-        audio { filter: sepia(20%) saturate(70%) grayscale(1) contrast(90%); }
-    </style>
+    <link rel="stylesheet" href="./customer-chat.css">
 </head>
 <body class="fixed inset-0 flex flex-col overflow-hidden bg-[#e5ddd5]">
 
+    <!-- ===== Top Upload Progress ===== -->
+    <div id="topProgress" class="top-progress hidden">
+        <div class="top-progress-inner">
+            <div class="top-progress-icon"><i class="fas fa-cloud-upload-alt"></i></div>
+            <div class="top-progress-body">
+                <p id="topProgressLabel" class="top-progress-label">Uploading...</p>
+                <div class="top-progress-track">
+                    <div id="topProgressBar" class="top-progress-bar" style="width:0%"></div>
+                </div>
+            </div>
+            <button onclick="hideProgress()" class="top-progress-close"><i class="fas fa-times"></i></button>
+        </div>
+    </div>
+
+    <!-- ===== Header ===== -->
     <header class="bg-[#075e54] p-4 text-white flex items-center shadow-md shrink-0 z-10">
-        <i class="fas fa-arrow-left mr-4 cursor-pointer text-lg" onclick="history.back()"></i>
-        <div class="flex-1">
-            <h1 id="headerTitle" class="font-bold text-sm uppercase tracking-tight">Customer Chat</h1>
+        <i class="fas fa-arrow-left mr-4 cursor-pointer text-lg"
+           onclick="selectionMode ? cancelSelection() : history.back()"></i>
+        <div id="headerInfo" class="flex-1 min-w-0">
+            <h1 id="headerTitle" class="font-bold text-sm uppercase tracking-tight truncate">Customer Chat</h1>
             <p class="text-[10px] opacity-80 flex items-center gap-1">
                 <span id="statusDot" class="status-dot status-online"></span>
                 <span id="statusText">Online</span>
             </p>
         </div>
+        <div id="selectionBar" class="hidden flex items-center gap-3">
+            <span id="selectionCount" class="text-sm font-bold">0 selected</span>
+            <button onclick="deleteSelected()" class="w-9 h-9 rounded-full bg-red-500/90 flex items-center justify-center">
+                <i class="fas fa-trash text-sm"></i>
+            </button>
+            <button onclick="cancelSelection()" class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center">
+                <i class="fas fa-times text-sm"></i>
+            </button>
+        </div>
     </header>
 
-    <main id="chatBox" class="flex-1 chat-bg p-4 flex flex-col gap-3 overflow-y-auto min-h-0 w-full" style="background-color: #e5ddd5; background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png'); background-attachment: fixed; background-blend-mode: overlay;"></main>
+    <!-- ===== Chat ===== -->
+    <main id="chatBox" class="chat-box chat-bg flex-1 p-4 flex flex-col gap-2 overflow-y-auto min-h-0"></main>
 
+    <!-- ===== Footer ===== -->
     <footer class="bg-white p-2 flex items-center gap-2 border-t shrink-0 z-20 w-full sticky bottom-0">
-        <button onclick="document.getElementById('fileInp').click()" class="text-gray-500 text-xl px-2">
-            <i class="fas fa-camera"></i>
-        </button>
-        <input type="file" id="fileInp" class="hidden" accept="image/*" onchange="uploadFile(this)">
+        <button onclick="openAttachmentMenu()" class="footer-icon-btn"><i class="fas fa-plus"></i></button>
+        <button onclick="openCamera()" class="footer-icon-btn"><i class="fas fa-camera"></i></button>
+        <input type="file" id="fileInp" class="hidden"
+               accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip"
+               multiple onchange="handleFilePick(this)">
 
         <div class="flex-1 bg-gray-100 rounded-2xl flex items-center px-4 min-w-0">
-            <textarea id="msgInp" oninput="toggleButtons(); autoHeight(this)" placeholder="Type a message" rows="1" class="w-full bg-transparent py-2 outline-none text-sm resize-none" style="height: 36px; max-height: 100px;"></textarea>
+            <textarea id="msgInp" oninput="toggleButtons(); autoHeight(this)"
+                      placeholder="Type a message" rows="1"
+                      class="w-full bg-transparent py-2 outline-none text-sm resize-none"
+                      style="height: 36px; max-height: 100px;"></textarea>
         </div>
 
-        <div id="btnContainer" class="flex items-center justify-center w-10 h-10 shrink-0">
-            <button id="sendBtn" onclick="sendMsg('text')" class="hidden bg-[#128c7e] text-white w-full h-full rounded-full flex items-center justify-center">
+        <div class="flex items-center justify-center w-10 h-10 shrink-0">
+            <button id="sendBtn" onclick="sendMsg('text')"
+                    class="hidden bg-[#128c7e] text-white w-full h-full rounded-full flex items-center justify-center">
                 <i class="fas fa-paper-plane text-sm ml-0.5"></i>
             </button>
-            <button id="voiceBtn" onclick="handleVoice()" class="bg-[#128c7e] text-white w-full h-full rounded-full flex items-center justify-center transition-all">
+            <button id="voiceBtn" onclick="handleVoice()"
+                    class="bg-[#128c7e] text-white w-full h-full rounded-full flex items-center justify-center transition-all">
                 <i class="fas fa-microphone" id="micIcon"></i>
             </button>
         </div>
     </footer>
 
-    <script>
-        const SB_URL = "https://hkabhikizdlbavfkualt.supabase.co";
-        const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrYWJoaWtpemRsYmF2Zmt1YWx0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY0ODgyMjUsImV4cCI6MjA5MjA2NDIyNX0.iMlS6-M1aylW8K915LPYDHOg7qUxwu5GelH_CPHLP2U";
-        const _supabase = supabase.createClient(SB_URL, SB_KEY);
-
-        const urlParams = new URLSearchParams(window.location.search);
-        const orderId = urlParams.get('id');
-        const riderPhone = localStorage.getItem('rider_phone') || 'Rider';
-
-        let mediaRecorder;
-        let audioChunks = [];
-
-        // ============================================================
-        //  LOCAL CACHE HELPERS (per order)
-        // ============================================================
-        const CACHE_KEY = 'chat_cache_' + orderId;
-        const MAX_CACHE = 200;
-
-        function readCache() {
-            try {
-                const raw = localStorage.getItem(CACHE_KEY);
-                return raw ? JSON.parse(raw) : [];
-            } catch { return []; }
-        }
-
-        function writeCache(arr) {
-            try {
-                localStorage.setItem(CACHE_KEY, JSON.stringify(arr.slice(-MAX_CACHE)));
-            } catch (e) {
-                // quota exceeded — trim aggressively
-                try {
-                    localStorage.setItem(CACHE_KEY, JSON.stringify(arr.slice(-50)));
-                } catch {}
-            }
-        }
-
-        function lastTs(arr) {
-            let mx = null;
-            for (const m of arr) {
-                if (m.created_at && (!mx || m.created_at > mx)) mx = m.created_at;
-            }
-            return mx;
-        }
-
-        // ============================================================
-        //  Voice record helpers (no FFmpeg, direct upload)
-        // ============================================================
-        function getBestAudioMime() {
-            const list = [
-                'audio/mp4;codecs=mp4a.40.2',
-                'audio/mp4',
-                'audio/webm;codecs=opus',
-                'audio/webm',
-                'audio/ogg;codecs=opus',
-                'audio/ogg'
-            ];
-            for (const m of list) {
-                if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
-            }
-            return '';
-        }
-
-        function mimeToExt(mime) {
-            if (!mime) return 'webm';
-            if (mime.includes('mp4')) return 'm4a';
-            if (mime.includes('ogg')) return 'ogg';
-            if (mime.includes('webm')) return 'webm';
-            return 'webm';
-        }
-
-        // ============================================================
-        //  UI helpers
-        // ============================================================
-        if (window.visualViewport) {
-            window.visualViewport.addEventListener('resize', () => {
-                const footer = document.querySelector('footer');
-                const offset = window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop;
-                footer.style.transform = `translateY(-${offset > 0 ? offset : 0}px)`;
-            });
-        }
-
-        function autoHeight(el) {
-            el.style.height = '36px';
-            el.style.height = Math.min(el.scrollHeight, 100) + 'px';
-        }
-
-        function toggleButtons() {
-            const val = document.getElementById('msgInp').value.trim();
-            document.getElementById('sendBtn').classList.toggle('hidden', val === "");
-            document.getElementById('voiceBtn').classList.toggle('hidden', val !== "");
-        }
-
-        function renderBubble(m) {
-            const isMe = m.sender_phone === riderPhone;
-            const time = m.created_at
-                ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                : 'Just now';
-
-            let mediaHtml = '';
-            if (m.type === 'image' && m.file_url) {
-                mediaHtml = `<img src="${m.file_url}" class="rounded-lg mb-1 max-h-60 w-full object-cover shadow-sm" onclick="window.open('${m.file_url}')">`;
-            } else if (m.type === 'voice' && m.file_url) {
-                mediaHtml = `<div class="bg-black/5 p-1 rounded-md mb-1"><audio controls preload="metadata" src="${m.file_url}" class="h-8 w-44"></audio></div>`;
-            } else if (m.type === 'video' && m.file_url) {
-                mediaHtml = `<video controls src="${m.file_url}" class="rounded-lg mb-1 max-h-60 w-full"></video>`;
-            } else if (m.type === 'document' && m.file_url) {
-                mediaHtml = `<a href="${m.file_url}" target="_blank" class="flex items-center gap-2 bg-black/5 p-2 rounded-md mb-1 text-sm text-blue-700"><i class="fas fa-file"></i> Document Dekhein</a>`;
-            }
-
-            return `
-                <div data-mid="${m.id || ''}" class="${isMe ? 'bubble-out' : 'bubble-in'} p-2 px-3 animate-pop shadow-sm mb-1">
-                    ${mediaHtml}
-                    ${m.message ? `<p class="text-[14px] leading-tight text-gray-800 whitespace-pre-wrap">${m.message}</p>` : ''}
-                    <div class="text-[9px] text-gray-500 text-right mt-1 flex items-center justify-end">
-                        ${time} ${isMe ? (m.status === 'seen' ? '<i class="fas fa-check-double tick-blue ml-1"></i>' : '<i class="fas fa-check ml-1"></i>') : ''}
-                    </div>
-                </div>
-            `;
-        }
-
-        function renderAll(arr) {
-            const chatBox = document.getElementById('chatBox');
-            chatBox.innerHTML = arr.map(m => renderBubble(m)).join('');
-            chatBox.scrollTop = chatBox.scrollHeight;
-        }
-
-        function appendBubble(m) {
-            const chatBox = document.getElementById('chatBox');
-            chatBox.insertAdjacentHTML('beforeend', renderBubble(m));
-            chatBox.scrollTop = chatBox.scrollHeight;
-        }
-
-        // ============================================================
-        //  Load: cache instantly → fetch only NEW from Supabase
-        // ============================================================
-        let fetching = false;
-
-        async function loadMessages() {
-            if (!orderId) return;
-
-            let cache = readCache();
-
-            // 1) Instant render from cache
-            if (cache.length) renderAll(cache);
-
-            // 2) Fetch only new rows
-            if (fetching) return;
-            fetching = true;
-
-            try {
-                let query = _supabase
-                    .from('order_chats')
-                    .select('*')
-                    .eq('order_id', orderId)
-                    .order('created_at', { ascending: true });
-
-                const since = lastTs(cache);
-                if (since) {
-                    // gte + dedupe (safe against identical timestamps)
-                    query = query.gte('created_at', since);
-                } else {
-                    // first ever visit — get last 200 only
-                    query = query.limit(MAX_CACHE);
-                }
-
-                const { data, error } = await query;
-                if (error) throw error;
-
-                if (data && data.length) {
-                    const ids = new Set(cache.map(m => m.id));
-                    const fresh = data.filter(m => !ids.has(m.id));
-                    if (fresh.length) {
-                        cache = cache.concat(fresh).sort((a, b) =>
-                            (a.created_at || '').localeCompare(b.created_at || '')
-                        );
-                        writeCache(cache);
-
-                        if (since) {
-                            // Only append new ones (cache already rendered)
-                            fresh.forEach(appendBubble);
-                        } else {
-                            // First load — render full fetched set
-                            renderAll(cache);
-                        }
-                    }
-                } else if (!cache.length) {
-                    // completely empty chat
-                    document.getElementById('chatBox').innerHTML =
-                        '<p class="text-center text-xs text-gray-500 mt-4">No messages yet</p>';
-                }
-            } catch (err) {
-                console.error('loadMessages error:', err);
-            } finally {
-                fetching = false;
-            }
-        }
-
-        // ============================================================
-        //  Send: optimistic bubble → save real row to cache
-        // ============================================================
-        async function sendMsg(type, content = '', fUrl = null) {
-            const msgInp = document.getElementById('msgInp');
-            const msgText = content || msgInp.value.trim();
-            if (!msgText && !fUrl) return;
-
-            const tempId = 'tmp_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
-            const tempMsg = {
-                id: tempId,
-                sender_phone: riderPhone,
-                message: msgText,
-                type: type,
-                file_url: fUrl,
-                status: 'sending',
-                created_at: new Date().toISOString()
-            };
-            appendBubble(tempMsg);
-
-            msgInp.value = '';
-            msgInp.style.height = '36px';
-            toggleButtons();
-
-            try {
-                const { data, error } = await _supabase
-                    .from('order_chats')
-                    .insert([{
-                        order_id: orderId,
-                        sender_phone: riderPhone,
-                        message: msgText,
-                        type: type,
-                        file_url: fUrl,
-                        status: 'sent'
-                    }])
-                    .select()
-                    .single();
-
-                if (error) throw error;
-
-                if (data) {
-                    // remove temp bubble
-                    document.querySelector(`[data-mid="${tempId}"]`)?.remove();
-
-                    const cache = readCache();
-                    if (!cache.some(m => m.id === data.id)) {
-                        cache.push(data);
-                        writeCache(cache);
-                        appendBubble(data);
-                    }
-                }
-            } catch (err) {
-                console.error('Failed to send:', err);
-                const el = document.querySelector(`[data-mid="${tempId}"]`);
-                if (el) el.classList.add('opacity-60');
-            }
-        }
-
-        // ============================================================
-        //  Image upload (unchanged)
-        // ============================================================
-        async function uploadFile(input) {
-            const file = input.files[0];
-            if (!file) return;
-            try {
-                const publicUrl = await uploadToR2(file, 'chat-media', {
-                    idFolder: orderId,
-                    mediaType: 'image',
-                    maxSizeMB: 15
-                });
-                await sendMsg('image', '', publicUrl);
-            } catch (err) {
-                console.error('R2 image upload failed:', err);
-                alert('Image upload nahi ho saki: ' + (err.message || err));
-            } finally {
-                input.value = '';
-            }
-        }
-
-        // ============================================================
-        //  Voice record (no FFmpeg, direct upload)
-        // ============================================================
-        async function handleVoice() {
-            const micBtn = document.getElementById('voiceBtn');
-            const statusDot = document.getElementById('statusDot');
-            const statusText = document.getElementById('statusText');
-
-            if (!mediaRecorder || mediaRecorder.state === 'inactive') {
-                try {
-                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                    const mime = getBestAudioMime();
-
-                    mediaRecorder = new MediaRecorder(stream, {
-                        ...(mime ? { mimeType: mime } : {}),
-                        audioBitsPerSecond: 32000
-                    });
-                    audioChunks = [];
-
-                    mediaRecorder.ondataavailable = e => {
-                        if (e.data && e.data.size > 0) audioChunks.push(e.data);
-                    };
-
-                    mediaRecorder.onstop = async () => {
-                        statusText.innerText = 'Uploading...';
-                        const type = mediaRecorder.mimeType || mime || 'audio/webm';
-                        const blob = new Blob(audioChunks, { type });
-                        audioChunks = [];
-
-                        try {
-                            const ext = mimeToExt(type);
-                            const voiceFile = new File(
-                                [blob],
-                                `voice_r_${orderId}_${Date.now()}.${ext}`,
-                                { type }
-                            );
-                            const publicUrl = await uploadToR2(voiceFile, 'chat-media', {
-                                idFolder: orderId,
-                                mediaType: 'voice',
-                                maxSizeMB: 15
-                            });
-                            await sendMsg('voice', '', publicUrl);
-                        } catch (err) {
-                            console.error('Voice upload failed:', err);
-                            alert('Voice upload Error: ' + (err.message || err));
-                        } finally {
-                            statusDot.classList.replace('status-active', 'status-online');
-                            statusText.innerText = 'Online';
-                        }
-                    };
-
-                    mediaRecorder.start();
-                    micBtn.classList.add('mic-active');
-                    statusDot.classList.replace('status-online', 'status-active');
-                    statusText.innerText = 'Recording...';
-                } catch (e) {
-                    console.error(e);
-                    document.getElementById('chatAlertModal').classList.remove('hidden');
-                }
-            } else {
-                mediaRecorder.stop();
-                micBtn.classList.remove('mic-active');
-                statusText.innerText = 'Uploading...';
-            }
-        }
-
-        // ============================================================
-        //  Realtime — INSERT and UPDATE handled separately
-        //  (no full reload, only the specific row)
-        // ============================================================
-        _supabase.channel('rider-chat')
-            .on('postgres_changes',
-                { event: 'INSERT', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` },
-                (payload) => {
-                    const m = payload.new;
-                    const cache = readCache();
-                    if (!cache.some(x => x.id === m.id)) {
-                        cache.push(m);
-                        writeCache(cache);
-                        appendBubble(m);
-                    }
-                }
-            )
-            .on('postgres_changes',
-                { event: 'UPDATE', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` },
-                (payload) => {
-                    const m = payload.new;
-                    const cache = readCache();
-                    const idx = cache.findIndex(x => x.id === m.id);
-                    if (idx >= 0) {
-                        cache[idx] = { ...cache[idx], ...m };
-                        writeCache(cache);
-                        const el = document.querySelector(`[data-mid="${m.id}"]`);
-                        if (el) el.outerHTML = renderBubble(cache[idx]);
-                    }
-                }
-            )
-            .subscribe();
-
-        // ============================================================
-        //  Boot
-        // ============================================================
-        async function getOrderInfo() {
-            try {
-                const { data } = await _supabase
-                    .from('orders')
-                    .select('customer_name')
-                    .eq('id', orderId)
-                    .single();
-                if (data) document.getElementById('headerTitle').innerText = data.customer_name;
-            } catch (e) { console.error(e); }
-        }
-
-        getOrderInfo();
-        loadMessages();
-    </script>
-
-<div id="chatAlertModal" class="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 hidden z-[999] transition-all duration-300">
-    <div class="bg-slate-900/90 border border-white/10 rounded-[2.5rem] p-6 w-full max-w-xs text-center shadow-2xl backdrop-blur-xl">
-        <div class="w-16 h-16 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center text-2xl mx-auto mb-4 border border-red-500/20">
-            <i class="fas fa-microphone-slash"></i>
+    <!-- ===== Attachment Sheet ===== -->
+    <div id="attachMenu" class="modal-overlay hidden" onclick="if(event.target===this)this.classList.add('hidden')">
+        <div class="attach-sheet">
+            <button onclick="pickFile('image/*')" class="attach-item">
+                <div class="attach-icon bg-purple-500"><i class="fas fa-image"></i></div><span>Gallery</span>
+            </button>
+            <button onclick="openCamera()" class="attach-item">
+                <div class="attach-icon bg-red-500"><i class="fas fa-camera"></i></div><span>Camera</span>
+            </button>
+            <button onclick="pickFile('video/*')" class="attach-item">
+                <div class="attach-icon bg-blue-500"><i class="fas fa-video"></i></div><span>Video</span>
+            </button>
+            <button onclick="pickFile('.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip')" class="attach-item">
+                <div class="attach-icon bg-green-600"><i class="fas fa-file"></i></div><span>Document</span>
+            </button>
         </div>
-        <h3 class="text-lg font-black text-white mb-2 tracking-wide">Mic Access Denied</h3>
-        <p class="text-[11px] text-slate-400 mb-6 leading-relaxed">Please allow microphone permission from your browser settings to record audio.</p>
-        <button onclick="document.getElementById('chatAlertModal').classList.add('hidden')" class="w-full py-3 bg-gradient-to-r from-orange-500 to-red-600 active:scale-95 rounded-2xl font-black text-[10px] uppercase tracking-widest text-white shadow-lg shadow-orange-500/20 transition-all">
-            OK
-        </button>
     </div>
-</div>
+
+    <!-- ===== Camera Modal ===== -->
+    <div id="cameraModal" class="modal-overlay hidden">
+        <div class="camera-box">
+            <video id="cameraVideo" autoplay playsinline class="camera-video"></video>
+            <div class="camera-controls">
+                <button onclick="closeCamera()" class="camera-btn"><i class="fas fa-times"></i></button>
+                <button onclick="capturePhoto()" class="camera-btn capture-btn"><i class="fas fa-circle"></i></button>
+                <button onclick="switchCamera()" class="camera-btn"><i class="fas fa-sync-alt"></i></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== Image Editor ===== -->
+    <div id="imageEditor" class="modal-overlay hidden">
+        <div class="editor-box">
+            <div class="editor-header">
+                <button onclick="closeEditor()" class="editor-close"><i class="fas fa-times"></i></button>
+                <span class="editor-title">Edit Image</span>
+                <button onclick="sendEditedImage()" class="editor-send">Send</button>
+            </div>
+            <div class="editor-tools">
+                <button data-tool="pen"    class="tool-btn active"><i class="fas fa-pen"></i></button>
+                <button data-tool="arrow"  class="tool-btn"><i class="fas fa-arrow-right"></i></button>
+                <button data-tool="rect"   class="tool-btn"><i class="fas fa-square"></i></button>
+                <button data-tool="circle" class="tool-btn"><i class="fas fa-circle-notch"></i></button>
+                <button data-tool="text"   class="tool-btn"><i class="fas fa-font"></i></button>
+                <div class="color-swatches">
+                    <button data-color="#ef4444" class="color-swatch active" style="background:#ef4444"></button>
+                    <button data-color="#fbbf24" class="color-swatch" style="background:#fbbf24"></button>
+                    <button data-color="#22c55e" class="color-swatch" style="background:#22c55e"></button>
+                    <button data-color="#3b82f6" class="color-swatch" style="background:#3b82f6"></button>
+                    <button data-color="#a855f7" class="color-swatch" style="background:#a855f7"></button>
+                    <button data-color="#ffffff" class="color-swatch" style="background:#ffffff"></button>
+                </div>
+                <button onclick="undoDraw()" class="tool-btn"><i class="fas fa-undo"></i></button>
+                <button onclick="clearDraw()" class="tool-btn"><i class="fas fa-trash"></i></button>
+            </div>
+            <div class="editor-canvas-wrap"><canvas id="editorCanvas"></canvas></div>
+        </div>
+    </div>
+
+    <!-- ===== Message Action Sheet ===== -->
+    <div id="msgActionSheet" class="modal-overlay hidden" onclick="if(event.target===this)closeActionSheet()">
+        <div class="action-sheet">
+            <button id="actEdit" onclick="editMessage()" class="action-item"><i class="fas fa-pen"></i> Edit Message</button>
+            <button id="actDelete" onclick="deleteOne()" class="action-item danger"><i class="fas fa-trash"></i> Delete Message</button>
+            <button onclick="startSelection()" class="action-item"><i class="fas fa-check-square"></i> Select Multiple</button>
+            <button onclick="closeActionSheet()" class="action-item cancel">Cancel</button>
+        </div>
+    </div>
+
+    <!-- ===== Confirm Modal ===== -->
+    <div id="confirmModal" class="modal-overlay hidden" onclick="if(event.target===this)closeConfirm()">
+        <div class="confirm-box">
+            <h3 id="confirmTitle">Delete message?</h3>
+            <p id="confirmText">This will remove it for everyone.</p>
+            <div class="confirm-actions">
+                <button onclick="closeConfirm()" class="btn-cancel">Cancel</button>
+                <button id="confirmOkBtn" class="btn-danger">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== Mic Denied Modal ===== -->
+    <div id="chatAlertModal" class="modal-overlay hidden" onclick="if(event.target===this)this.classList.add('hidden')">
+        <div class="confirm-box">
+            <div class="w-16 h-16 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center text-2xl mx-auto mb-4">
+                <i class="fas fa-microphone-slash"></i>
+            </div>
+            <h3 class="text-lg font-black text-slate-900 mb-2">Mic Access Denied</h3>
+            <p class="text-[12px] text-slate-500 mb-6">Allow microphone permission from browser settings.</p>
+            <button onclick="document.getElementById('chatAlertModal').classList.add('hidden')"
+                    class="w-full py-3 bg-gradient-to-r from-orange-500 to-red-600 rounded-2xl font-black text-xs uppercase tracking-widest text-white">
+                OK
+            </button>
+        </div>
+    </div>
+
+    <script src="./customer-chat.js"></script>
 </body>
 </html>
