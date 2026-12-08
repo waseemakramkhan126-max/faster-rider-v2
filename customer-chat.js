@@ -843,3 +843,9 @@ async function getOrderInfo() {
 }
 getOrderInfo();
 loadMessages();
+
+/* ===== CRITICAL FIX: modal overlay hidden override ===== */
+.modal-overlay.hidden {
+    display: none !important;
+    pointer-events: none !important;
+}
