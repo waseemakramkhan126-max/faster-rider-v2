@@ -520,4 +520,326 @@ function attachEditorEvents() {
                 ctx.strokeText(t, pos.x, pos.y);
                 ctx.fillText(t, pos.x, pos.y);
             }
-            editorState
+            editorState.drawing = false;
+            return;
+        }
+        if (editorState.tool === 'pen') {
+            const ctx = editorState.ctx;
+            ctx.beginPath();
+            ctx.moveTo(pos.x, pos.y);
+            ctx.strokeStyle = editorState.color;
+            ctx.lineWidth = editorState.lineWidth;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+        }
+    };
+
+    const move = e => {
+        if (!editorState.drawing) return;
+        e.preventDefault();
+        const pos = getPos(e);
+        if (editorState.tool === 'pen') {
+            editorState.ctx.lineTo(pos.x, pos.y);
+            editorState.ctx.stroke();
+        } else {
+            // restore last snapshot then draw shape
+            const snap = editorState.history[editorState.history.length - 1];
+            editorState.ctx.putImageData(snap, 0, 0);
+            drawShape(pos);
+        }
+    };
+
+    const end = () => { editorState.drawing = false; };
+
+    canvas.addEventListener('mousedown', start);
+    canvas.addEventListener('mousemove', move);
+    canvas.addEventListener('mouseup', end);
+    canvas.addEventListener('mouseleave', end);
+    canvas.addEventListener('touchstart', start, { passive: false });
+    canvas.addEventListener('touchmove', move, { passive: false });
+    canvas.addEventListener('touchend', end);
+}
+
+function drawShape(pos) {
+    const { ctx, tool, color, lineWidth, startX: sx, startY: sy } = editorState;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (tool === 'arrow') {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
+        const ang = Math.atan2(pos.y - sy, pos.x - sx);
+        const hl = 16;
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y);
+        ctx.lineTo(pos.x - hl * Math.cos(ang - Math.PI / 6), pos.y - hl * Math.sin(ang - Math.PI / 6));
+        ctx.moveTo(pos.x, pos.y);
+        ctx.lineTo(pos.x - hl * Math.cos(ang + Math.PI / 6), pos.y - hl * Math.sin(ang + Math.PI / 6));
+        ctx.stroke();
+    } else if (tool === 'rect') {
+        ctx.strokeRect(sx, sy, pos.x - sx, pos.y - sy);
+    } else if (tool === 'circle') {
+        const cx = (sx + pos.x) / 2, cy = (sy + pos.y) / 2;
+        const rx = Math.abs(pos.x - sx) / 2, ry = Math.abs(pos.y - sy) / 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+}
+
+function undoDraw() {
+    if (editorState.history.length > 1) {
+        editorState.history.pop();
+        const snap = editorState.history[editorState.history.length - 1];
+        editorState.ctx.putImageData(snap, 0, 0);
+    }
+}
+function clearDraw() {
+    const { ctx, canvas, img } = editorState;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)];
+}
+
+// Editor toolbar events (attached once)
+document.addEventListener('click', e => {
+    if (e.target.closest('[data-tool]')) {
+        document.querySelectorAll('[data-tool]').forEach(b => b.classList.remove('active'));
+        e.target.closest('[data-tool]').classList.add('active');
+        editorState.tool = e.target.closest('[data-tool]').dataset.tool;
+    }
+    if (e.target.closest('[data-color]')) {
+        document.querySelectorAll('[data-color]').forEach(b => b.classList.remove('active'));
+        e.target.closest('[data-color]').classList.add('active');
+        editorState.color = e.target.closest('[data-color]').dataset.color;
+    }
+});
+
+function sendEditedImage() {
+    const canvas = editorState.canvas;
+    canvas.toBlob(async blob => {
+        const file = new File([blob], 'edited_' + Date.now() + '.jpg', { type: 'image/jpeg' });
+        closeEditor();
+        await uploadAndSend(file, 'image');
+    }, 'image/jpeg', 0.9);
+}
+
+// ================================================================
+//  Message Actions (Edit / Delete / Select)
+// ================================================================
+function showMsgActions(id, canEdit) {
+    pendingMsgId = id;
+    document.getElementById('actEdit').style.display = canEdit ? 'flex' : 'none';
+    document.getElementById('msgActionSheet').classList.remove('hidden');
+}
+function closeActionSheet() {
+    document.getElementById('msgActionSheet').classList.add('hidden');
+    pendingMsgId = null;
+}
+
+function editMessage() {
+    const id = pendingMsgId;
+    closeActionSheet();
+    const cache = readCache();
+    const msg = cache.find(m => m.id === id);
+    if (!msg) return;
+    const newText = prompt('Edit message:', msg.message);
+    if (newText === null) return;
+    const trimmed = newText.trim();
+    if (!trimmed || trimmed === msg.message) return;
+
+    (async () => {
+        const { data, error } = await _supabase.from('order_chats')
+            .update({ message: trimmed }).eq('id', id).select().single();
+        if (error) { alert('Edit failed: ' + error.message); return; }
+        const idx = cache.findIndex(m => m.id === id);
+        if (idx >= 0) { cache[idx] = data; writeCache(cache); }
+        const el = document.querySelector(`[data-mid="${id}"]`);
+        if (el) el.outerHTML = renderBubble(data);
+    })();
+}
+
+function deleteOne() {
+    const id = pendingMsgId;
+    closeActionSheet();
+    showConfirm('Delete message?', 'This will remove it for everyone.', async () => {
+        const { error } = await _supabase.from('order_chats').delete().eq('id', id);
+        if (error) { alert('Delete failed: ' + error.message); return; }
+        writeCache(readCache().filter(m => m.id !== id));
+        document.querySelector(`[data-mid="${id}"]`)?.remove();
+    });
+}
+
+function startSelection() {
+    const id = pendingMsgId;
+    closeActionSheet();
+    selectionMode = true;
+    selectedIds.clear();
+    if (id) selectedIds.add(id);
+    document.getElementById('selectionBar').classList.remove('hidden');
+    document.getElementById('headerInfo').style.display = 'none';
+    updateSelectionUI();
+    renderAll(readCache());
+}
+
+function cancelSelection() {
+    selectionMode = false;
+    selectedIds.clear();
+    document.getElementById('selectionBar').classList.add('hidden');
+    document.getElementById('headerInfo').style.display = '';
+    renderAll(readCache());
+}
+
+function updateSelectionUI() {
+    document.getElementById('selectionCount').textContent = selectedIds.size + ' selected';
+}
+
+function deleteSelected() {
+    if (!selectedIds.size) return;
+    const ids = Array.from(selectedIds);
+    showConfirm(`Delete ${ids.length} message${ids.length > 1 ? 's' : ''}?`,
+                'This will remove them for everyone.', async () => {
+        const { error } = await _supabase.from('order_chats').delete().in('id', ids);
+        if (error) { alert('Delete failed: ' + error.message); return; }
+        writeCache(readCache().filter(m => !selectedIds.has(m.id)));
+        ids.forEach(id => document.querySelector(`[data-mid="${id}"]`)?.remove());
+        cancelSelection();
+    });
+}
+
+// Chat box event delegation
+document.getElementById('chatBox').addEventListener('click', e => {
+    const bubble = e.target.closest('[data-mid]');
+    if (!bubble) return;
+    if (selectionMode) {
+        const id = bubble.dataset.mid;
+        if (selectedIds.has(id)) { selectedIds.delete(id); bubble.classList.remove('selected'); }
+        else { selectedIds.add(id); bubble.classList.add('selected'); }
+        updateSelectionUI();
+    }
+});
+
+let pressTimer = null;
+function startPress(e) {
+    const bubble = e.target.closest('[data-mid]');
+    if (!bubble || selectionMode) return;
+    if (bubble.dataset.type === 'text' || bubble.querySelector('.bubble-text')) {
+        pressTimer = setTimeout(() => {
+            const id = bubble.dataset.mid;
+            const msg = readCache().find(m => m.id === id);
+            if (!msg) return;
+            const canEdit = msg.sender_phone === riderPhone && msg.type === 'text' && !!msg.message;
+            showMsgActions(id, canEdit);
+        }, 550);
+    } else {
+        // non-text bubbles: still allow delete/select via long-press
+        pressTimer = setTimeout(() => {
+            const id = bubble.dataset.mid;
+            const msg = readCache().find(m => m.id === id);
+            if (!msg) return;
+            showMsgActions(id, false);
+        }, 550);
+    }
+}
+document.getElementById('chatBox').addEventListener('touchstart', startPress);
+document.getElementById('chatBox').addEventListener('touchend', () => clearTimeout(pressTimer));
+document.getElementById('chatBox').addEventListener('touchmove', () => clearTimeout(pressTimer));
+document.getElementById('chatBox').addEventListener('contextmenu', e => {
+    const bubble = e.target.closest('[data-mid]');
+    if (!bubble || selectionMode) return;
+    e.preventDefault();
+    const id = bubble.dataset.mid;
+    const msg = readCache().find(m => m.id === id);
+    if (!msg) return;
+    const canEdit = msg.sender_phone === riderPhone && msg.type === 'text' && !!msg.message;
+    showMsgActions(id, canEdit);
+});
+
+// Confirm
+function showConfirm(title, text, cb) {
+    document.getElementById('confirmTitle').textContent = title;
+    document.getElementById('confirmText').textContent = text;
+    confirmCb = cb;
+    document.getElementById('confirmOkBtn').onclick = () => {
+        document.getElementById('confirmModal').classList.add('hidden');
+        if (confirmCb) confirmCb();
+    };
+    document.getElementById('confirmModal').classList.remove('hidden');
+}
+function closeConfirm() {
+    document.getElementById('confirmModal').classList.add('hidden');
+    confirmCb = null;
+}
+
+// ================================================================
+//  Realtime
+// ================================================================
+_supabase.channel('rider-chat')
+    .on('postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` },
+        p => {
+            const m = p.new;
+            const cache = readCache();
+            if (!cache.some(x => x.id === m.id)) {
+                cache.push(m); writeCache(cache); appendBubble(m);
+            }
+        })
+    .on('postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` },
+        p => {
+            const m = p.new;
+            const cache = readCache();
+            const i = cache.findIndex(x => x.id === m.id);
+            if (i >= 0) {
+                cache[i] = { ...cache[i], ...m }; writeCache(cache);
+                const el = document.querySelector(`[data-mid="${m.id}"]`);
+                if (el) el.outerHTML = renderBubble(cache[i]);
+            }
+        })
+    .on('postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` },
+        p => {
+            const id = p.old.id;
+            writeCache(readCache().filter(m => m.id !== id));
+            document.querySelector(`[data-mid="${id}"]`)?.remove();
+        })
+    .subscribe();
+
+// ================================================================
+//  UI helpers
+// ================================================================
+function autoHeight(el) {
+    el.style.height = '36px';
+    el.style.height = Math.min(el.scrollHeight, 100) + 'px';
+}
+function toggleButtons() {
+    const v = document.getElementById('msgInp').value.trim();
+    document.getElementById('sendBtn').classList.toggle('hidden', v === '');
+    document.getElementById('voiceBtn').classList.toggle('hidden', v !== '');
+}
+
+if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => {
+        const f = document.querySelector('footer');
+        const off = window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop;
+        f.style.transform = `translateY(-${off > 0 ? off : 0}px)`;
+    });
+}
+
+// ================================================================
+//  Order info + boot
+// ================================================================
+async function getOrderInfo() {
+    try {
+        const { data } = await _supabase.from('orders')
+            .select('customer_name').eq('id', orderId).single();
+        if (data) document.getElementById('headerTitle').innerText = data.customer_name;
+    } catch (e) { console.error(e); }
+}
+getOrderInfo();
+loadMessages();
