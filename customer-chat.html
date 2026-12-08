@@ -7,7 +7,6 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js"></script>
     <script src="./r2-upload.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
@@ -23,11 +22,7 @@
 
         @keyframes pulse-red { 0% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.3); opacity: 0.7; } 100% { transform: scale(1); opacity: 1; } }
         .mic-active { background-color: #ef4444 !important; animation: pulse-red 1s infinite; }
-        #chatBox {
-         scroll-behavior: smooth;
-          overflow-y: auto;
-         flex: 1 1 0%;
-         }
+        #chatBox { scroll-behavior: smooth; overflow-y: auto; flex: 1 1 0%; }
         .animate-pop { animation: pop 0.2s ease-out; }
         @keyframes pop { 0% { transform: scale(0.9); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
         .tick-blue { color: #34b7f1; }
@@ -70,15 +65,6 @@
     </footer>
 
     <script>
-        // Some restrictive WebViews (and browsers without cross-origin
-        // isolation headers) don't expose SharedArrayBuffer at all, which
-        // makes ffmpeg.wasm throw even when using the single-threaded core
-        // (which doesn't actually need real shared memory). This polyfill
-        // just satisfies the existence check.
-        if (typeof SharedArrayBuffer === 'undefined') {
-            window.SharedArrayBuffer = ArrayBuffer;
-        }
-
         const SB_URL = "https://hkabhikizdlbavfkualt.supabase.co";
         const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrYWJoaWtpemRsYmF2Zmt1YWx0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY0ODgyMjUsImV4cCI6MjA5MjA2NDIyNX0.iMlS6-M1aylW8K915LPYDHOg7qUxwu5GelH_CPHLP2U";
         const _supabase = supabase.createClient(SB_URL, SB_KEY);
@@ -90,14 +76,32 @@
         let mediaRecorder;
         let audioChunks = [];
 
-        // ffmpeg.wasm — single-threaded core, converts whatever raw format
-        // the device records (usually webm, which WhatsApp rejects) into a
-        // proper MP3 (audio/mpeg), which WhatsApp officially supports.
-        const { createFFmpeg, fetchFile } = FFmpeg;
-        const ffmpeg = createFFmpeg({      log: false,     mem: 256 * 1024 * 1024,     worker: false,     numThreads: 1 });
-        let ffmpegLoaded = false;
+        // ---------- Voice record: koi FFmpeg nahi, seedha upload ----------
+        // Best supported format dhoondo (mp4 iOS ke liye, webm Android ke liye)
+        function getBestAudioMime() {
+            const list = [
+                'audio/mp4;codecs=mp4a.40.2',
+                'audio/mp4',
+                'audio/webm;codecs=opus',
+                'audio/webm',
+                'audio/ogg;codecs=opus',
+                'audio/ogg'
+            ];
+            for (const m of list) {
+                if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+            }
+            return '';
+        }
 
-        // Mobile keyboard khulne/band hone par footer ko sahi jagah rakhta hai
+        function mimeToExt(mime) {
+            if (!mime) return 'webm';
+            if (mime.includes('mp4')) return 'm4a';
+            if (mime.includes('ogg')) return 'ogg';
+            if (mime.includes('webm')) return 'webm';
+            return 'webm';
+        }
+
+        // Mobile keyboard handling
         if (window.visualViewport) {
             window.visualViewport.addEventListener('resize', () => {
                 const footer = document.querySelector('footer');
@@ -125,7 +129,7 @@
             if (m.type === 'image' && m.file_url) {
                 mediaHtml = `<img src="${m.file_url}" class="rounded-lg mb-1 max-h-60 w-full object-cover shadow-sm" onclick="window.open('${m.file_url}')">`;
             } else if (m.type === 'voice' && m.file_url) {
-                mediaHtml = `<div class="bg-black/5 p-1 rounded-md mb-1"><audio controls src="${m.file_url}" class="h-8 w-44"></audio></div>`;
+                mediaHtml = `<div class="bg-black/5 p-1 rounded-md mb-1"><audio controls preload="metadata" src="${m.file_url}" class="h-8 w-44"></audio></div>`;
             } else if (m.type === 'video' && m.file_url) {
                 mediaHtml = `<video controls src="${m.file_url}" class="rounded-lg mb-1 max-h-60 w-full"></video>`;
             } else if (m.type === 'document' && m.file_url) {
@@ -201,35 +205,29 @@
             if (!mediaRecorder || mediaRecorder.state === "inactive") {
                 try {
                     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                    // Record in whatever format the device actually produces —
-                    // it gets converted to MP3 below regardless of raw format.
-                    mediaRecorder = new MediaRecorder(stream);
+                    const mime = getBestAudioMime();
+
+                    // 32kbps — file chhoti rahegi, mobile memory ka masla nahi
+                    mediaRecorder = new MediaRecorder(stream, {
+                        ...(mime ? { mimeType: mime } : {}),
+                        audioBitsPerSecond: 32000
+                    });
                     audioChunks = [];
 
-                    mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+                    mediaRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
+
                     mediaRecorder.onstop = async () => {
-                        statusText.innerText = "Converting...";
-                        const rawBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+                        statusText.innerText = "Uploading...";
+                        const type = mediaRecorder.mimeType || mime || 'audio/webm';
+                        const blob = new Blob(audioChunks, { type });
+                        audioChunks = [];
 
                         try {
-                            if (!ffmpegLoaded) {
-                                await ffmpeg.load({
-                                    corePath: 'https://unpkg.com/@ffmpeg/core-st@0.11.1/dist/ffmpeg-core.js'
-                                });
-                                ffmpegLoaded = true;
-                            }
-
-                            let inputData = await fetchFile(rawBlob); ffmpeg.FS('writeFile', 'input.webm', inputData); inputData = null;  // memory free kar di
-                            await ffmpeg.run('-i', 'input.webm', '-vn', '-ar', '44100', '-ac', '1', '-b:a', '64k', 'output.mp3');
-                            const outData = ffmpeg.FS('readFile', 'output.mp3');
-                            const mp3Blob = new Blob([outData.buffer], { type: 'audio/mpeg' });
-                            ffmpeg.FS('unlink', 'input.webm');
-                            ffmpeg.FS('unlink', 'output.mp3');
-
+                            const ext = mimeToExt(type);
                             const voiceFile = new File(
-                                [mp3Blob],
-                                `voice_r_${orderId}_${Date.now()}.mp3`,
-                                { type: 'audio/mpeg' }
+                                [blob],
+                                `voice_r_${orderId}_${Date.now()}.${ext}`,
+                                { type }
                             );
                             const publicUrl = await uploadToR2(voiceFile, 'chat-media', {
                                 idFolder: orderId,
@@ -237,9 +235,9 @@
                                 maxSizeMB: 15
                             });
                             await sendMsg('voice', '', publicUrl);
-                        } catch (convErr) {
-                            console.error("Audio conversion failed:", convErr);
-                            alert("Convert Error: " + (convErr.message || convErr.toString()));
+                        } catch (err) {
+                            console.error("Voice upload failed:", err);
+                            alert("Voice upload Error: " + (err.message || err));
                         } finally {
                             statusDot.classList.replace('status-active', 'status-online');
                             statusText.innerText = "Online";
@@ -250,11 +248,14 @@
                     micBtn.classList.add('mic-active');
                     statusDot.classList.replace('status-online', 'status-active');
                     statusText.innerText = "Recording...";
-                } catch (e) { document.getElementById('chatAlertModal').classList.remove('hidden'); }
+                } catch (e) {
+                    console.error(e);
+                    document.getElementById('chatAlertModal').classList.remove('hidden');
+                }
             } else {
                 mediaRecorder.stop();
                 micBtn.classList.remove('mic-active');
-                statusText.innerText = "Converting...";
+                statusText.innerText = "Uploading...";
             }
         }
 
@@ -271,6 +272,7 @@
         getOrderInfo();
         loadMessages();
     </script>
+
 <div id="chatAlertModal" class="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 hidden z-[999] transition-all duration-300">
     <div class="bg-slate-900/90 border border-white/10 rounded-[2.5rem] p-6 w-full max-w-xs text-center shadow-2xl backdrop-blur-xl">
         <div class="w-16 h-16 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center text-2xl mx-auto mb-4 border border-red-500/20">
