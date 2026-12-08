@@ -94,7 +94,7 @@
         // the device records (usually webm, which WhatsApp rejects) into a
         // proper MP3 (audio/mpeg), which WhatsApp officially supports.
         const { createFFmpeg, fetchFile } = FFmpeg;
-        const ffmpeg = createFFmpeg({ log: false });
+        const ffmpeg = createFFmpeg({      log: false,     mem: 256 * 1024 * 1024,     worker: false,     numThreads: 1 });
         let ffmpegLoaded = false;
 
         // Mobile keyboard khulne/band hone par footer ko sahi jagah rakhta hai
@@ -219,10 +219,12 @@
                                 ffmpegLoaded = true;
                             }
 
-                            ffmpeg.FS('writeFile', 'input.webm', await fetchFile(rawBlob));
+                            let inputData = await fetchFile(rawBlob); ffmpeg.FS('writeFile', 'input.webm', inputData); inputData = null;  // memory free kar di
                             await ffmpeg.run('-i', 'input.webm', '-vn', '-ar', '44100', '-ac', '1', '-b:a', '64k', 'output.mp3');
                             const outData = ffmpeg.FS('readFile', 'output.mp3');
                             const mp3Blob = new Blob([outData.buffer], { type: 'audio/mpeg' });
+                            ffmpeg.FS('unlink', 'input.webm');
+                            ffmpeg.FS('unlink', 'output.mp3');
 
                             const voiceFile = new File(
                                 [mp3Blob],
