@@ -76,8 +76,41 @@
         let mediaRecorder;
         let audioChunks = [];
 
-        // ---------- Voice record: koi FFmpeg nahi, seedha upload ----------
-        // Best supported format dhoondo (mp4 iOS ke liye, webm Android ke liye)
+        // ============================================================
+        //  LOCAL CACHE HELPERS (per order)
+        // ============================================================
+        const CACHE_KEY = 'chat_cache_' + orderId;
+        const MAX_CACHE = 200;
+
+        function readCache() {
+            try {
+                const raw = localStorage.getItem(CACHE_KEY);
+                return raw ? JSON.parse(raw) : [];
+            } catch { return []; }
+        }
+
+        function writeCache(arr) {
+            try {
+                localStorage.setItem(CACHE_KEY, JSON.stringify(arr.slice(-MAX_CACHE)));
+            } catch (e) {
+                // quota exceeded — trim aggressively
+                try {
+                    localStorage.setItem(CACHE_KEY, JSON.stringify(arr.slice(-50)));
+                } catch {}
+            }
+        }
+
+        function lastTs(arr) {
+            let mx = null;
+            for (const m of arr) {
+                if (m.created_at && (!mx || m.created_at > mx)) mx = m.created_at;
+            }
+            return mx;
+        }
+
+        // ============================================================
+        //  Voice record helpers (no FFmpeg, direct upload)
+        // ============================================================
         function getBestAudioMime() {
             const list = [
                 'audio/mp4;codecs=mp4a.40.2',
@@ -101,7 +134,9 @@
             return 'webm';
         }
 
-        // Mobile keyboard handling
+        // ============================================================
+        //  UI helpers
+        // ============================================================
         if (window.visualViewport) {
             window.visualViewport.addEventListener('resize', () => {
                 const footer = document.querySelector('footer');
@@ -123,7 +158,9 @@
 
         function renderBubble(m) {
             const isMe = m.sender_phone === riderPhone;
-            const time = m.created_at ? new Date(m.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : 'Just now';
+            const time = m.created_at
+                ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : 'Just now';
 
             let mediaHtml = '';
             if (m.type === 'image' && m.file_url) {
@@ -137,7 +174,7 @@
             }
 
             return `
-                <div class="${isMe ? 'bubble-out' : 'bubble-in'} p-2 px-3 animate-pop shadow-sm mb-1">
+                <div data-mid="${m.id || ''}" class="${isMe ? 'bubble-out' : 'bubble-in'} p-2 px-3 animate-pop shadow-sm mb-1">
                     ${mediaHtml}
                     ${m.message ? `<p class="text-[14px] leading-tight text-gray-800 whitespace-pre-wrap">${m.message}</p>` : ''}
                     <div class="text-[9px] text-gray-500 text-right mt-1 flex items-center justify-end">
@@ -147,41 +184,147 @@
             `;
         }
 
+        function renderAll(arr) {
+            const chatBox = document.getElementById('chatBox');
+            chatBox.innerHTML = arr.map(m => renderBubble(m)).join('');
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        function appendBubble(m) {
+            const chatBox = document.getElementById('chatBox');
+            chatBox.insertAdjacentHTML('beforeend', renderBubble(m));
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        // ============================================================
+        //  Load: cache instantly → fetch only NEW from Supabase
+        // ============================================================
+        let fetching = false;
+
         async function loadMessages() {
-            if(!orderId) return;
-            const { data } = await _supabase.from('order_chats').select('*').eq('order_id', orderId).order('created_at', { ascending: true });
-            if(data) {
-                const chatBox = document.getElementById('chatBox');
-                chatBox.innerHTML = data.map(m => renderBubble(m)).join('');
-                chatBox.scrollTop = chatBox.scrollHeight;
+            if (!orderId) return;
+
+            let cache = readCache();
+
+            // 1) Instant render from cache
+            if (cache.length) renderAll(cache);
+
+            // 2) Fetch only new rows
+            if (fetching) return;
+            fetching = true;
+
+            try {
+                let query = _supabase
+                    .from('order_chats')
+                    .select('*')
+                    .eq('order_id', orderId)
+                    .order('created_at', { ascending: true });
+
+                const since = lastTs(cache);
+                if (since) {
+                    // gte + dedupe (safe against identical timestamps)
+                    query = query.gte('created_at', since);
+                } else {
+                    // first ever visit — get last 200 only
+                    query = query.limit(MAX_CACHE);
+                }
+
+                const { data, error } = await query;
+                if (error) throw error;
+
+                if (data && data.length) {
+                    const ids = new Set(cache.map(m => m.id));
+                    const fresh = data.filter(m => !ids.has(m.id));
+                    if (fresh.length) {
+                        cache = cache.concat(fresh).sort((a, b) =>
+                            (a.created_at || '').localeCompare(b.created_at || '')
+                        );
+                        writeCache(cache);
+
+                        if (since) {
+                            // Only append new ones (cache already rendered)
+                            fresh.forEach(appendBubble);
+                        } else {
+                            // First load — render full fetched set
+                            renderAll(cache);
+                        }
+                    }
+                } else if (!cache.length) {
+                    // completely empty chat
+                    document.getElementById('chatBox').innerHTML =
+                        '<p class="text-center text-xs text-gray-500 mt-4">No messages yet</p>';
+                }
+            } catch (err) {
+                console.error('loadMessages error:', err);
+            } finally {
+                fetching = false;
             }
         }
 
+        // ============================================================
+        //  Send: optimistic bubble → save real row to cache
+        // ============================================================
         async function sendMsg(type, content = '', fUrl = null) {
             const msgInp = document.getElementById('msgInp');
             const msgText = content || msgInp.value.trim();
-            if(!msgText && !fUrl) return;
+            if (!msgText && !fUrl) return;
 
-            const tempMsg = { sender_phone: riderPhone, message: msgText, type: type, file_url: fUrl, status: 'sending' };
-            document.getElementById('chatBox').innerHTML += renderBubble(tempMsg);
-            document.getElementById('chatBox').scrollTop = document.getElementById('chatBox').scrollHeight;
+            const tempId = 'tmp_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+            const tempMsg = {
+                id: tempId,
+                sender_phone: riderPhone,
+                message: msgText,
+                type: type,
+                file_url: fUrl,
+                status: 'sending',
+                created_at: new Date().toISOString()
+            };
+            appendBubble(tempMsg);
 
             msgInp.value = '';
             msgInp.style.height = '36px';
             toggleButtons();
 
             try {
-                await _supabase.from('order_chats').insert([{
-                    order_id: orderId, sender_phone: riderPhone, message: msgText, type: type, file_url: fUrl, status: 'sent'
-                }]);
+                const { data, error } = await _supabase
+                    .from('order_chats')
+                    .insert([{
+                        order_id: orderId,
+                        sender_phone: riderPhone,
+                        message: msgText,
+                        type: type,
+                        file_url: fUrl,
+                        status: 'sent'
+                    }])
+                    .select()
+                    .single();
+
+                if (error) throw error;
+
+                if (data) {
+                    // remove temp bubble
+                    document.querySelector(`[data-mid="${tempId}"]`)?.remove();
+
+                    const cache = readCache();
+                    if (!cache.some(m => m.id === data.id)) {
+                        cache.push(data);
+                        writeCache(cache);
+                        appendBubble(data);
+                    }
+                }
             } catch (err) {
-                console.error("Failed to send:", err);
+                console.error('Failed to send:', err);
+                const el = document.querySelector(`[data-mid="${tempId}"]`);
+                if (el) el.classList.add('opacity-60');
             }
         }
 
+        // ============================================================
+        //  Image upload (unchanged)
+        // ============================================================
         async function uploadFile(input) {
             const file = input.files[0];
-            if(!file) return;
+            if (!file) return;
             try {
                 const publicUrl = await uploadToR2(file, 'chat-media', {
                     idFolder: orderId,
@@ -197,27 +340,31 @@
             }
         }
 
+        // ============================================================
+        //  Voice record (no FFmpeg, direct upload)
+        // ============================================================
         async function handleVoice() {
             const micBtn = document.getElementById('voiceBtn');
             const statusDot = document.getElementById('statusDot');
             const statusText = document.getElementById('statusText');
 
-            if (!mediaRecorder || mediaRecorder.state === "inactive") {
+            if (!mediaRecorder || mediaRecorder.state === 'inactive') {
                 try {
                     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
                     const mime = getBestAudioMime();
 
-                    // 32kbps — file chhoti rahegi, mobile memory ka masla nahi
                     mediaRecorder = new MediaRecorder(stream, {
                         ...(mime ? { mimeType: mime } : {}),
                         audioBitsPerSecond: 32000
                     });
                     audioChunks = [];
 
-                    mediaRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
+                    mediaRecorder.ondataavailable = e => {
+                        if (e.data && e.data.size > 0) audioChunks.push(e.data);
+                    };
 
                     mediaRecorder.onstop = async () => {
-                        statusText.innerText = "Uploading...";
+                        statusText.innerText = 'Uploading...';
                         const type = mediaRecorder.mimeType || mime || 'audio/webm';
                         const blob = new Blob(audioChunks, { type });
                         audioChunks = [];
@@ -236,18 +383,18 @@
                             });
                             await sendMsg('voice', '', publicUrl);
                         } catch (err) {
-                            console.error("Voice upload failed:", err);
-                            alert("Voice upload Error: " + (err.message || err));
+                            console.error('Voice upload failed:', err);
+                            alert('Voice upload Error: ' + (err.message || err));
                         } finally {
                             statusDot.classList.replace('status-active', 'status-online');
-                            statusText.innerText = "Online";
+                            statusText.innerText = 'Online';
                         }
                     };
 
                     mediaRecorder.start();
                     micBtn.classList.add('mic-active');
                     statusDot.classList.replace('status-online', 'status-active');
-                    statusText.innerText = "Recording...";
+                    statusText.innerText = 'Recording...';
                 } catch (e) {
                     console.error(e);
                     document.getElementById('chatAlertModal').classList.remove('hidden');
@@ -255,18 +402,55 @@
             } else {
                 mediaRecorder.stop();
                 micBtn.classList.remove('mic-active');
-                statusText.innerText = "Uploading...";
+                statusText.innerText = 'Uploading...';
             }
         }
 
+        // ============================================================
+        //  Realtime — INSERT and UPDATE handled separately
+        //  (no full reload, only the specific row)
+        // ============================================================
         _supabase.channel('rider-chat')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` }, () => {
-                loadMessages();
-            }).subscribe();
+            .on('postgres_changes',
+                { event: 'INSERT', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` },
+                (payload) => {
+                    const m = payload.new;
+                    const cache = readCache();
+                    if (!cache.some(x => x.id === m.id)) {
+                        cache.push(m);
+                        writeCache(cache);
+                        appendBubble(m);
+                    }
+                }
+            )
+            .on('postgres_changes',
+                { event: 'UPDATE', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` },
+                (payload) => {
+                    const m = payload.new;
+                    const cache = readCache();
+                    const idx = cache.findIndex(x => x.id === m.id);
+                    if (idx >= 0) {
+                        cache[idx] = { ...cache[idx], ...m };
+                        writeCache(cache);
+                        const el = document.querySelector(`[data-mid="${m.id}"]`);
+                        if (el) el.outerHTML = renderBubble(cache[idx]);
+                    }
+                }
+            )
+            .subscribe();
 
+        // ============================================================
+        //  Boot
+        // ============================================================
         async function getOrderInfo() {
-            const { data } = await _supabase.from('orders').select('customer_name').eq('id', orderId).single();
-            if(data) document.getElementById('headerTitle').innerText = data.customer_name;
+            try {
+                const { data } = await _supabase
+                    .from('orders')
+                    .select('customer_name')
+                    .eq('id', orderId)
+                    .single();
+                if (data) document.getElementById('headerTitle').innerText = data.customer_name;
+            } catch (e) { console.error(e); }
         }
 
         getOrderInfo();
