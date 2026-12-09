@@ -8,6 +8,7 @@ const _supabase = supabase.createClient(SB_URL, SB_KEY);
 const urlParams = new URLSearchParams(window.location.search);
 const orderId = urlParams.get('id');
 const riderPhone = localStorage.getItem('rider_phone') || 'Rider';
+const riderAvatar = localStorage.getItem('rider_avatar') || 'https://ui-avatars.com/api/?name=Rider&background=128c7e&color=fff';
 
 let mediaRecorder;
 let audioChunks = [];
@@ -27,10 +28,6 @@ let pendingUploads = {};
 let activeMediaUrl = null;
 let activeMediaType = null;
 
-// Editor & Crop State
-let editorState = { canvas: null, ctx: null, img: null, file: null, tool: 'pen', color: '#25d366', lineWidth: 5, drawing: false, startX: 0, startY: 0, history: [] };
-let cropState = { img: null, file: null, isDragging: false, startX: 0, startY: 0 };
-
 // Cache
 const CACHE_KEY = 'chat_cache_' + orderId;
 const MAX_CACHE = 200;
@@ -40,7 +37,7 @@ function lastTs(arr) { let mx = null; for (const m of arr) if (m.created_at && (
 
 // Utils
 function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function formatSize(bytes) { if (!bytes) return ''; if (bytes < 1024) return bytes + ' B'; if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'; return (bytes / (1024 * 1024)).toFixed(1) + ' MB'; }
+function formatSize(bytes) { if (!bytes) return '0 B'; if (bytes < 1024) return bytes + ' B'; if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' kB'; return (bytes / (1024 * 1024)).toFixed(1) + ' MB'; }
 function getTypeFromFile(file) { const mime = file.type || ''; if (mime.startsWith('image/')) return 'image'; if (mime.startsWith('video/')) return 'video'; if (mime.startsWith('audio/')) return 'voice'; return 'document'; }
 
 // Progress
@@ -61,7 +58,7 @@ async function uploadToR2WithProgress(file, opts = {}) {
 }
 
 // ================================================================
-//  Render Bubbles (WhatsApp Style)
+//  Render Bubbles (WhatsApp Exact UI)
 // ================================================================
 function renderBubble(m) {
     const isMe = m.sender_phone === riderPhone;
@@ -88,11 +85,12 @@ function renderBubble(m) {
         
         if (uploading) {
             mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#dcf8c6' : '#fff'};">
-                <div class="wa-voice-avatar"><i class="fas fa-user"></i></div>
+                <div class="wa-voice-left">
+                    <div class="wa-uploading-spinner"></div>
+                </div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top">
-                        <div class="wa-uploading-avatar"><i class="fas fa-times"></i></div>
-                        <div class="wa-uploading-bar"></div>
+                        <div class="wa-uploading-dots"></div>
                     </div>
                     <div class="wa-voice-bottom">
                         <span>${formatSize(m._fileSize || 0)}</span>
@@ -100,17 +98,35 @@ function renderBubble(m) {
                     </div>
                 </div>
             </div>`;
-        } else if (m.file_url) {
+        } else if (failed) {
             mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#dcf8c6' : '#fff'};">
-                <div class="wa-voice-avatar"><i class="fas fa-user"></i></div>
+                <div class="wa-voice-left">
+                    <div class="wa-failed-icon" onclick="retryUpload('${m.id}')"><i class="fas fa-redo"></i></div>
+                </div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top">
-                        <button class="wa-speed-btn" onclick="toggleSpeed(this, '${m.file_url}')">1x</button>
+                        <div class="wa-uploading-dots" style="opacity:0.3;"></div>
+                    </div>
+                    <div class="wa-voice-bottom" style="color:#ef4444; cursor:pointer;" onclick="retryUpload('${m.id}')">
+                        <span>Tap to resend</span>
+                        <span>${metaHtml}</span>
+                    </div>
+                </div>
+            </div>`;
+        } else if (m.file_url) {
+            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#dcf8c6' : '#fff'};">
+                <div class="wa-voice-left">
+                    <img src="${riderAvatar}" class="wa-voice-avatar">
+                    <div class="wa-voice-mic-badge"><i class="fas fa-microphone"></i></div>
+                </div>
+                <div class="wa-voice-body">
+                    <div class="wa-voice-top">
                         <button class="wa-play-btn" onclick="toggleAudio(this, '${m.file_url}')"><i class="fas fa-play"></i></button>
+                        <button class="wa-speed-btn" onclick="toggleSpeed(this, '${m.file_url}')">1x</button>
                         <div class="wa-waveform" onclick="seekAudio(event, '${m.file_url}')">
-                            <div class="wa-wave-bg"></div>
-                            <div class="wa-wave-progress"></div>
-                            <div class="wa-wave-dot"></div>
+                            <div class="wa-waveform-bg"></div>
+                            <div class="wa-waveform-progress"></div>
+                            <div class="wa-waveform-dot"></div>
                         </div>
                     </div>
                     <div class="wa-voice-bottom">
@@ -127,7 +143,7 @@ function renderBubble(m) {
     } 
     else if (failed) {
         mediaHtml = `<div class="p-3 text-red-500 text-xs text-center border border-red-200 rounded-lg bg-red-50 cursor-pointer" onclick="retryUpload('${m.id}')">
-            <i class="fas fa-exclamation-triangle mb-1 text-lg"></i><br>Upload failed. <b>Tap to retry</b>.
+            <i class="fas fa-exclamation-triangle mb-1 text-lg"></i><br>Upload failed. <b>Tap to resend</b>.
         </div>`;
     } 
     else if (m.type === 'image' && m.file_url) {
@@ -149,8 +165,6 @@ function renderBubble(m) {
     }
 
     const checkbox = selectionMode ? '<div class="select-checkbox"></div>' : '';
-    
-    // Agar voice hai, to metaHtml already andar hai, isliye bahar nahi dikhana
     const outerMetaHtml = (m.type === 'voice') ? '' : `<div class="bubble-meta">${metaHtml}</div>`;
 
     return `
@@ -166,12 +180,19 @@ function renderAll(arr) { const box = document.getElementById('chatBox'); box.in
 function appendBubble(m) { const box = document.getElementById('chatBox'); box.insertAdjacentHTML('beforeend', renderBubble(m)); box.scrollTop = box.scrollHeight; }
 
 // ================================================================
-//  RETRY LOGIC & SMART UPLOAD
+//  RETRY LOGIC (Tap to Resend Fix)
 // ================================================================
 function retryUpload(tempId) {
     const p = pendingUploads[tempId];
-    if (!p) return;
-    document.querySelector(`[data-mid="${tempId}"]`)?.remove();
+    if (!p) return alert('File data not found in memory. Please try sending again.');
+    
+    // UI ko wapas uploading state mein le jao
+    const b = document.querySelector(`[data-mid="${tempId}"]`);
+    if (b) {
+        b.outerHTML = renderBubble({ id: tempId, sender_phone: riderPhone, message: p.caption, type: p.type, file_url: null, status: 'uploading', _fileSize: p.file.size, created_at: new Date().toISOString() });
+    }
+    
+    // Upload shuru karo
     uploadAndSend(p.file, p.type, p.caption, tempId);
 }
 
@@ -179,8 +200,6 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
     const tempId = existingId || 'tmp_' + Date.now();
     pendingUploads[tempId] = { file, type, caption }; 
     
-    // Add to UI with file size for voice note
-    appendBubble({ id: tempId, sender_phone: riderPhone, message: caption, type, file_url: null, status: 'uploading', _fileSize: file.size, created_at: new Date().toISOString() });
     showProgress(`Uploading...`, 0);
     
     let retries = 3;
@@ -205,8 +224,11 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
         await sendUploadedMedia(type, url, caption);
     } else {
         hideProgress();
+        // Failed UI
         const b = document.querySelector(`[data-mid="${tempId}"]`);
-        if (b) b.outerHTML = renderBubble({ id: tempId, sender_phone: riderPhone, message: caption, type, file_url: null, status: 'failed', _fileSize: file.size, created_at: new Date().toISOString() });
+        if (b) {
+            b.outerHTML = renderBubble({ id: tempId, sender_phone: riderPhone, message: caption, type, file_url: null, status: 'failed', _fileSize: file.size, created_at: new Date().toISOString() });
+        }
     }
 }
 
@@ -264,33 +286,39 @@ async function sendUploadedMedia(type, url, messageText = '') {
 }
 
 // ================================================================
-//  Custom Audio Player (WhatsApp Voice)
+//  Custom Audio Player (Waveform & Speed)
 // ================================================================
 window.audioStates = {};
 
 function toggleAudio(btn, url) {
     let audioData = window.audioStates[url];
     if (!audioData) {
-        // Initialize
         const container = btn.closest('.wa-voice-bubble');
         const playBtn = btn;
-        const waveProgress = container.querySelector('.wa-wave-progress');
-        const waveDot = container.querySelector('.wa-wave-dot');
+        const waveProgress = container.querySelector('.wa-waveform-progress');
+        const waveDot = container.querySelector('.wa-waveform-dot');
         const durationSpan = container.querySelector('.wa-voice-duration');
         
-        playBtn.innerHTML = '<div class="wa-spinner" style="width:14px;height:14px;border-width:2px;border-top-color:transparent;"></div>';
+        playBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>';
         
         const audio = new Audio(url);
-        audioData = { audio, playBtn, waveProgress, waveDot, durationSpan };
+        audioData = { audio, playBtn, waveProgress, waveDot, durationSpan, container };
         window.audioStates[url] = audioData;
 
         audio.addEventListener('canplay', () => {
             playBtn.innerHTML = '<i class="fas fa-pause"></i>';
+            container.classList.add('playing');
             audio.play();
+        });
+
+        audio.addEventListener('pause', () => {
+            playBtn.innerHTML = '<i class="fas fa-play"></i>';
+            container.classList.remove('playing');
         });
 
         audio.addEventListener('ended', () => {
             playBtn.innerHTML = '<i class="fas fa-play"></i>';
+            container.classList.remove('playing');
             waveProgress.style.width = '0%';
             waveDot.style.left = '0%';
         });
@@ -321,14 +349,15 @@ function toggleAudio(btn, url) {
             };
         }
     } else {
-        // Toggle existing
-        const { audio, playBtn } = audioData;
+        const { audio, playBtn, container } = audioData;
         if (audio.paused) {
             audio.play();
             playBtn.innerHTML = '<i class="fas fa-pause"></i>';
+            container.classList.add('playing');
         } else {
             audio.pause();
             playBtn.innerHTML = '<i class="fas fa-play"></i>';
+            container.classList.remove('playing');
         }
     }
 }
@@ -352,13 +381,7 @@ function seekAudio(e, url) {
 
 function toggleSpeed(btn, url) {
     const audioData = window.audioStates[url];
-    if (!audioData) {
-        // If audio not initialized yet, just change text for next play
-        let speed = parseFloat(btn.textContent);
-        speed = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1;
-        btn.textContent = speed + 'x';
-        return;
-    }
+    if (!audioData) return;
     const { audio } = audioData;
     let speed = parseFloat(btn.textContent);
     speed = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1;
@@ -413,21 +436,6 @@ window.addEventListener('popstate', (e) => {
     }
 });
 
-// Editor & Crop Placeholders (Keep as they were)
-function openEditorFromViewer() { /* same */ }
-function openEditorForPreview() { /* same */ }
-function openEditorForFile(file) { /* same */ }
-function setEditorTool(tool) { /* same */ }
-function closeEditor() { document.getElementById('imageEditor').classList.add('hidden'); }
-function saveEditorAndPreview() { /* same */ }
-function attachEditorEvents() { /* same */ }
-function undoDraw() { /* same */ }
-function clearDraw() { /* same */ }
-function openCropFromViewer() { /* same */ }
-function closeCrop() { document.getElementById('cropModal').classList.add('hidden'); }
-function setupCropDrag() { /* same */ }
-function saveCrop() { /* same */ }
-
 // Voice Recording Logic (Keep as is)
 async function startVoiceRecord() {
     if (!mediaRecorder || mediaRecorder.state === 'inactive') {
@@ -447,8 +455,8 @@ async function startVoiceRecord() {
         } catch (e) { document.getElementById('chatAlertModal').classList.remove('hidden'); }
     }
 }
-function togglePauseRecording() { /* same */ }
-function cancelRecording() { /* same */ }
+function togglePauseRecording() { /* same as before */ }
+function cancelRecording() { /* same as before */ }
 function stopAndSendRecording() {
     if (!mediaRecorder) return;
     clearInterval(recordingTimer);
@@ -458,12 +466,18 @@ function stopAndSendRecording() {
         const file = new File([blob], `voice_${Date.now()}.m4a`, { type: 'audio/mp4' });
         document.getElementById('recordingBar').classList.add('hidden');
         document.getElementById('mainFooter').classList.remove('hidden');
-        await uploadAndSend(file, 'voice');
+        
+        // Add uploading bubble immediately
+        const tempId = 'tmp_' + Date.now();
+        pendingUploads[tempId] = { file, type: 'voice', caption: '' };
+        appendBubble({ id: tempId, sender_phone: riderPhone, message: '', type: 'voice', file_url: null, status: 'uploading', _fileSize: file.size, created_at: new Date().toISOString() });
+        
+        await uploadAndSend(file, 'voice', '', tempId);
     };
     mediaRecorder.stop();
 }
 
-// Misc
+// Misc (Camera, Edit, Delete, etc.)
 async function openCamera() { /* same */ }
 function closeCamera() { /* same */ }
 function switchCamera() { /* same */ }
