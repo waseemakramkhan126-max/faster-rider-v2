@@ -32,7 +32,7 @@ let activeMediaType = null;
 let editorState = { 
     canvas: null, ctx: null, img: null, file: null, tool: 'pen', color: '#25d366', lineWidth: 5, 
     drawing: false, startX: 0, startY: 0, history: [],
-    isCropping: false, cropBox: {x: 50, y: 50, w: 100, h: 100} 
+    isCropping: false, cropBox: {x: 0, y: 0, w: 100, h: 100} // Default, overridden on load
 };
 
 // Cache & LocalStorage
@@ -159,7 +159,8 @@ function renderBubble(m) {
         </div>`;
     } 
     else if (m.type === 'document' && m.file_url) {
-        mediaHtml = `<a href="javascript:void(0)" onclick="shareDirect('${m.file_url}', '${escapeHtml(m.message || 'document')}')" class="doc-link"><i class="fas fa-file"></i><span>${escapeHtml(m.message || 'Document')}</span></a>`;
+        // Document now opens in Preview
+        mediaHtml = `<a href="javascript:void(0)" onclick="openDocumentPreview('${m.file_url}', '${escapeHtml(m.message || 'document')}')" class="doc-link"><i class="fas fa-file"></i><span>${escapeHtml(m.message || 'Document')}</span></a>`;
     }
 
     const checkbox = selectionMode ? '<div class="select-checkbox"></div>' : '';
@@ -174,7 +175,7 @@ function renderAll(arr) { const box = document.getElementById('chatBox'); box.in
 function appendBubble(m) { const box = document.getElementById('chatBox'); box.insertAdjacentHTML('beforeend', renderBubble(m)); box.scrollTop = box.scrollHeight; }
 
 // ================================================================
-//  UPLOAD & RETRY (No Blink & Click Fix)
+//  UPLOAD & RETRY (No Blink)
 // ================================================================
 function retryUpload(tempId) {
     const p = pendingUploads[tempId];
@@ -217,7 +218,6 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
             
             const oldBubble = document.querySelector(`[data-mid="${tempId}"]`);
             
-            // Update Viewer URL if open
             if (activeMediaUrl === localUrl) {
                 activeMediaUrl = url;
                 document.getElementById('fullScreenImage').src = url;
@@ -231,7 +231,7 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
                     const img = oldBubble.querySelector('.bubble-media');
                     if (img) {
                         img.style.opacity = '1';
-                        img.setAttribute('onclick', `openFullScreenImage('${url}', '${type}')`); // FIX: Update click to server url
+                        img.setAttribute('onclick', `openFullScreenImage('${url}', '${type}')`);
                     }
                     const meta = oldBubble.querySelector('.bubble-meta');
                     if (meta) meta.innerHTML = `${new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} <i class="fas fa-check"></i>`;
@@ -252,7 +252,7 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
 }
 
 // ================================================================
-//  Load, Send Text, Media
+//  Load & Send
 // ================================================================
 async function loadMessages() {
     if (!orderId) return;
@@ -334,7 +334,7 @@ function capturePhoto() {
 }
 
 // ================================================================
-//  Preview & Viewer (History State Navigation)
+//  Preview, Viewer & Document
 // ================================================================
 function handleFilePick(input) {
     const files = Array.from(input.files); input.value = '';
@@ -352,63 +352,58 @@ function openImagePreview(file) {
     document.getElementById('imagePreviewModal').classList.remove('hidden');
     history.pushState({ modal: 'preview', depth: 1 }, '');
 }
+
 function openFullScreenImage(url, type) {
     activeMediaUrl = url; activeMediaType = type;
+    document.getElementById('fullScreenImage').classList.remove('hidden');
+    document.getElementById('docViewer').classList.add('hidden');
     document.getElementById('fullScreenImage').src = url;
     document.getElementById('imageViewerModal').classList.remove('hidden');
     history.pushState({ modal: 'viewer', depth: 1 }, '');
 }
+
+// New Document Preview function
+function openDocumentPreview(url, name) {
+    activeMediaUrl = url;
+    activeMediaType = 'document';
+    document.getElementById('fullScreenImage').classList.add('hidden');
+    const iframe = document.getElementById('docViewer');
+    // Using Google Docs viewer for wider compatibility (PDFs, Word, etc.)
+    iframe.src = `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`;
+    iframe.classList.remove('hidden');
+    document.getElementById('imageViewerModal').classList.remove('hidden');
+    history.pushState({ modal: 'viewer', depth: 1 }, '');
+}
+
 function sendFromPreview() {
     const caption = document.getElementById('captionInput').value.trim();
     const file = previewFile;
     document.getElementById('imagePreviewModal').classList.add('hidden');
     previewFile = null; 
-    
-    // Go back to base state (depth 0) 
-    if (history.state && history.state.depth) {
-        history.go(-history.state.depth);
-    }
-    
+    if (history.state && history.state.depth) history.go(-history.state.depth);
     uploadAndSend(file, 'image', caption);
 }
 
-// ================================================================
-//  Download & Share (Fixed)
-// ================================================================
+// Download & Share (Viewer)
 async function downloadMedia() {
     if (!activeMediaUrl) return;
     try {
         const r = await fetch(activeMediaUrl);
         const b = await r.blob();
-        const l = document.createElement('a'); 
-        l.href = URL.createObjectURL(b); 
-        l.download = `FR_${Date.now()}.jpg`; 
-        document.body.appendChild(l);
-        l.click();
-        document.body.removeChild(l);
+        const l = document.createElement('a'); l.href = URL.createObjectURL(b); l.download = `FR_${Date.now()}`; 
+        document.body.appendChild(l); l.click(); document.body.removeChild(l);
     } catch (e) { alert('Download failed. Check network.'); }
 }
-
 async function shareMedia() {
     if (!activeMediaUrl) return;
     try {
-        const r = await fetch(activeMediaUrl);
-        const b = await r.blob();
-        const f = new File([b], 'image.jpg', { type: b.type });
-        if (navigator.canShare && navigator.canShare({ files: [f] })) {
-            await navigator.share({ files: [f] });
-        } else {
-            alert('Share not supported on this browser.');
-        }
+        const r = await fetch(activeMediaUrl); const b = await r.blob(); const f = new File([b], 'file', { type: b.type });
+        if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); } else { alert('Share not supported.'); }
     } catch (e) { console.log(e); }
 }
 
-async function shareDirect(url, filename) {
-    try { const r = await fetch(url); const b = await r.blob(); const f = new File([b], filename, { type: b.type }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); } else { window.open(url, '_blank'); } } catch(e) { window.open(url, '_blank'); }
-}
-
 // ================================================================
-//  Editor & Crop (From previous fix)
+//  Editor & Crop (FIXED: Starts full size)
 // ================================================================
 function openEditorFromViewer() {
     if (!activeMediaUrl) return;
@@ -438,7 +433,9 @@ function openEditorForFile(file) {
             editorState = { 
                 canvas, ctx, img, file, tool: 'pen', color: '#25d366', lineWidth: 5, 
                 drawing: false, startX: 0, startY: 0, history: [ctx.getImageData(0, 0, canvas.width, canvas.height)],
-                isCropping: false, cropBox: {x: canvas.width*0.1, y: canvas.height*0.1, w: canvas.width*0.8, h: canvas.height*0.8}
+                isCropping: false, 
+                // FIX: Crop box starts covering the FULL image
+                cropBox: {x: 0, y: 0, w: canvas.width, h: canvas.height}
             };
             document.getElementById('imageEditor').classList.remove('hidden');
             document.getElementById('colorPicker').value = '#25d366';
@@ -478,6 +475,8 @@ function updateCropBoxUI() {
     const scaleX = rect.width / canvas.width;
     const scaleY = rect.height / canvas.height;
     const box = editorState.cropBox;
+    
+    // We adjust handles slightly if it's exactly on the edge
     overlay.style.left = (offsetX + box.x * scaleX) + 'px';
     overlay.style.top = (offsetY + box.y * scaleY) + 'px';
     overlay.style.width = (box.w * scaleX) + 'px';
@@ -491,15 +490,9 @@ function saveEditorAndPreview() {
         const croppedCanvas = document.createElement('canvas');
         croppedCanvas.width = cropBox.w; croppedCanvas.height = cropBox.h;
         croppedCanvas.getContext('2d').drawImage(canvas, cropBox.x, cropBox.y, cropBox.w, cropBox.h, 0, 0, cropBox.w, cropBox.h);
-        croppedCanvas.toBlob(blob => {
-            file = new File([blob], 'edited.jpg', { type: 'image/jpeg' });
-            finishEditor(file);
-        }, 'image/jpeg', 0.9);
+        croppedCanvas.toBlob(blob => { file = new File([blob], 'edited.jpg', { type: 'image/jpeg' }); finishEditor(file); }, 'image/jpeg', 0.9);
     } else {
-        editorState.canvas.toBlob(blob => {
-            file = new File([blob], 'edited.jpg', { type: 'image/jpeg' });
-            finishEditor(file);
-        }, 'image/jpeg', 0.9);
+        editorState.canvas.toBlob(blob => { file = new File([blob], 'edited.jpg', { type: 'image/jpeg' }); finishEditor(file); }, 'image/jpeg', 0.9);
     }
 }
 function finishEditor(file) {
@@ -621,13 +614,17 @@ function clearDraw() {
 }
 
 // ================================================================
-//  Popstate History Manager (Fixes Back Button)
+//  History Manager
 // ================================================================
 window.addEventListener('popstate', (e) => {
-    // Hide all modals
     document.getElementById('imageEditor').classList.add('hidden');
     document.getElementById('imageViewerModal').classList.add('hidden');
     document.getElementById('imagePreviewModal').classList.add('hidden');
+    
+    // Reset viewer contents
+    document.getElementById('fullScreenImage').classList.remove('hidden');
+    document.getElementById('docViewer').classList.add('hidden');
+    document.getElementById('docViewer').src = ''; 
 
     if (e.state && e.state.modal === 'editor') {
         document.getElementById('imageEditor').classList.remove('hidden');
@@ -643,7 +640,7 @@ window.addEventListener('popstate', (e) => {
 });
 
 // ================================================================
-//  Voice & Other Misc Functions
+//  Voice & Audio (Same as before)
 // ================================================================
 async function startVoiceRecord() {
     if (!mediaRecorder || mediaRecorder.state === 'inactive') {
@@ -689,7 +686,6 @@ function stopAndSendRecording() {
     };
     mediaRecorder.stop();
 }
-
 window.audioStates = {};
 function toggleAudio(btn, url) {
     let audioData = window.audioStates[url];
@@ -726,14 +722,61 @@ function toggleSpeed(btn, url) {
     audio.playbackRate = speed; btn.textContent = speed + 'x';
 }
 
-// Misc Actions
-function showMsgActions(id, canEdit) { pendingMsgId = id; document.getElementById('actEdit').style.display = canEdit ? 'flex' : 'none'; document.getElementById('msgActionSheet').classList.remove('hidden'); }
+// ================================================================
+//  Misc & Actions (Share & Select All Added)
+// ================================================================
+function showMsgActions(id, canEdit) { 
+    pendingMsgId = id; 
+    document.getElementById('actEdit').style.display = canEdit ? 'flex' : 'none'; 
+    document.getElementById('msgActionSheet').classList.remove('hidden'); 
+}
 function closeActionSheet() { document.getElementById('msgActionSheet').classList.add('hidden'); pendingMsgId = null; }
+
 function editMessage() {
     const id = pendingMsgId; closeActionSheet(); const cache = readCache(); const msg = cache.find(m => m.id === id); if (!msg) return;
     const newText = prompt('Edit message:', msg.message); if (newText === null || !newText.trim() || newText.trim() === msg.message) return;
     (async () => { const { data } = await _supabase.from('order_chats').update({ message: newText.trim() }).eq('id', id).select().single(); const i = cache.findIndex(m => m.id === id); if(i>=0){cache[i]=data; writeCache(cache); document.querySelector(`[data-mid="${id}"]`).outerHTML = renderBubble(data);} })();
 }
+
+// NEW: Share Action
+function shareMessageAction() {
+    const id = pendingMsgId;
+    closeActionSheet();
+    const msg = readCache().find(m => m.id === id);
+    if (!msg) return;
+
+    if (msg.type === 'text') {
+        if (navigator.share) {
+            navigator.share({ title: 'Message', text: msg.message });
+        } else {
+            navigator.clipboard.writeText(msg.message);
+            alert('Text copied to clipboard!');
+        }
+    } else if (msg.file_url) {
+        fetch(msg.file_url).then(r => r.blob()).then(blob => {
+            const file = new File([blob], `file_${Date.now()}`, { type: blob.type });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                navigator.share({ files: [file] });
+            } else {
+                alert('Share not supported on this browser.');
+            }
+        }).catch(e => alert('Could not fetch file to share.'));
+    }
+}
+
+// NEW: Select All Action
+function selectAllMessages() {
+    closeActionSheet();
+    selectionMode = true;
+    selectedIds.clear();
+    const cache = readCache();
+    cache.forEach(m => selectedIds.add(m.id));
+    document.getElementById('selectionBar').classList.remove('hidden');
+    document.getElementById('headerInfo').style.display = 'none';
+    updateSelectionUI();
+    renderAll(cache);
+}
+
 function deleteOne() {
     const id = pendingMsgId; closeActionSheet();
     showConfirm('Delete message?', 'This will remove it.', async () => { await _supabase.from('order_chats').delete().eq('id', id); writeCache(readCache().filter(m => m.id !== id)); document.querySelector(`[data-mid="${id}"]`)?.remove(); });
