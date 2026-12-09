@@ -84,7 +84,8 @@
     <!-- Image Preview & Caption -->
     <div id="imagePreviewModal" class="modal-overlay hidden bg-black/95 flex flex-col" style="z-index: 1000;">
         <div class="w-full p-4 flex justify-between items-center text-white">
-            <button onclick="closeImagePreview()" class="text-2xl"><i class="fas fa-times"></i></button>
+            <!-- FIX: Back button uses history.back() -->
+            <button onclick="history.back()" class="text-2xl"><i class="fas fa-times"></i></button>
             <button onclick="openEditorForPreview()" class="text-xl"><i class="fas fa-pen"></i></button>
         </div>
         <div class="flex-1 flex items-center justify-center overflow-hidden p-2">
@@ -99,22 +100,24 @@
     <!-- Full Screen Viewer -->
     <div id="imageViewerModal" class="modal-overlay hidden bg-black flex flex-col" style="z-index: 1005;">
         <div class="w-full p-4 flex justify-between items-center text-white bg-black/50 absolute top-0 z-50">
-            <button onclick="closeFullScreenImage()" class="text-2xl"><i class="fas fa-arrow-left"></i></button>
+            <!-- FIX: Back arrow uses history.back() -->
+            <button onclick="history.back()" class="text-2xl"><i class="fas fa-arrow-left"></i></button>
             <div class="flex items-center gap-6">
                 <button onclick="downloadMedia()" class="text-xl"><i class="fas fa-download"></i></button>
                 <button onclick="shareMedia()" class="text-xl"><i class="fas fa-share-alt"></i></button>
                 <button onclick="openEditorFromViewer()" class="text-xl"><i class="fas fa-pen"></i></button>
             </div>
         </div>
-        <div class="flex-1 flex items-center justify-center overflow-hidden" onclick="if(event.target===this)closeFullScreenImage()">
+        <div class="flex-1 flex items-center justify-center overflow-hidden" onclick="if(event.target===this)history.back()">
             <img id="fullScreenImage" class="max-w-full max-h-full object-contain">
         </div>
     </div>
 
-                <!-- Image Editor Modal (WITH CROP) -->
+    <!-- Image Editor Modal (WITH CROP) -->
     <div id="imageEditor" class="modal-overlay hidden bg-[#111] flex flex-col" style="z-index: 1020;">
         <div class="w-full p-4 flex justify-between items-center text-white">
-            <button onclick="closeEditor()" class="text-md px-4 py-2 rounded-full bg-white/10">Cancel</button>
+            <!-- FIX: Cancel button uses history.back() -->
+            <button onclick="history.back()" class="text-md px-4 py-2 rounded-full bg-white/10">Cancel</button>
             <button onclick="saveEditorAndPreview()" class="text-md px-4 py-2 rounded-full bg-[#00a884] font-bold">Done</button>
         </div>
         <div class="flex-1 flex items-center justify-center overflow-hidden p-2 relative" id="editorContainer">
