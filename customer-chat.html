@@ -60,7 +60,7 @@
         </div>
     </footer>
 
-    <!-- WhatsApp Style Voice Recording Bar (Footer replacing) -->
+    <!-- WhatsApp Style Voice Recording Bar -->
     <div id="recordingBar" class="recording-bar hidden">
         <button onclick="cancelRecording()" class="text-red-500 text-xl px-3"><i class="fas fa-trash"></i></button>
         <div class="flex-1 flex items-center gap-3">
@@ -108,36 +108,65 @@
         </div>
     </div>
 
-    <!-- Full Screen Image Viewer -->
-    <div id="imageViewerModal" class="modal-overlay hidden bg-black/95 flex items-center justify-center" style="z-index: 1005;" onclick="if(event.target===this)this.classList.add('hidden')">
-        <button onclick="document.getElementById('imageViewerModal').classList.add('hidden')" class="absolute top-4 left-4 text-white text-2xl z-50"><i class="fas fa-times"></i></button>
-        <img id="fullScreenImage" class="max-w-full max-h-full object-contain">
+    <!-- Full Screen Image Viewer (With Download, Share, Edit, Crop) -->
+    <div id="imageViewerModal" class="modal-overlay hidden bg-black flex flex-col" style="z-index: 1005;">
+        <div class="w-full p-4 flex justify-between items-center text-white bg-black/50 absolute top-0 z-50">
+            <button onclick="closeFullScreenImage()" class="text-2xl"><i class="fas fa-arrow-left"></i></button>
+            <div class="flex items-center gap-6">
+                <button onclick="downloadMedia()" class="text-xl"><i class="fas fa-download"></i></button>
+                <button onclick="shareMedia()" class="text-xl"><i class="fas fa-share-alt"></i></button>
+                <button onclick="openEditorFromViewer()" class="text-xl"><i class="fas fa-pen"></i></button>
+                <button onclick="openCropFromViewer()" class="text-xl"><i class="fas fa-crop-alt"></i></button>
+            </div>
+        </div>
+        <div class="flex-1 flex items-center justify-center overflow-hidden" onclick="if(event.target===this)closeFullScreenImage()">
+            <img id="fullScreenImage" class="max-w-full max-h-full object-contain">
+        </div>
     </div>
 
-    <!-- Image Editor Modal -->
-    <div id="imageEditor" class="modal-overlay hidden" style="z-index: 1010;">
-        <div class="editor-box">
-            <div class="editor-header">
-                <button onclick="closeEditor()" class="editor-close"><i class="fas fa-times"></i></button>
-                <span class="editor-title">Edit Image</span>
-                <button onclick="saveEditorAndPreview()" class="editor-send">Next</button>
+    <!-- Crop Modal (Google Photos style) -->
+    <div id="cropModal" class="modal-overlay hidden bg-black flex flex-col" style="z-index: 1010;">
+        <div class="w-full p-4 flex justify-between items-center text-white">
+            <button onclick="closeCrop()" class="text-md px-4 py-2 rounded-full bg-white/10">Cancel</button>
+            <button onclick="saveCrop()" class="text-md px-4 py-2 rounded-full bg-[#00a884] font-bold">Done</button>
+        </div>
+        <div class="flex-1 flex items-center justify-center overflow-hidden relative">
+            <img id="cropImage" class="max-w-full max-h-full object-contain">
+            <!-- Crop Overlay (Grid) -->
+            <div id="cropOverlay" class="absolute border-2 border-white/50" style="display: none;">
+                <div class="crop-grid-line h-line-1"></div>
+                <div class="crop-grid-line h-line-2"></div>
+                <div class="crop-grid-line v-line-1"></div>
+                <div class="crop-grid-line v-line-2"></div>
+                <!-- Corner Handles -->
+                <div class="crop-handle top-left"></div>
+                <div class="crop-handle top-right"></div>
+                <div class="crop-handle bottom-left"></div>
+                <div class="crop-handle bottom-right"></div>
             </div>
-            <div class="editor-tools">
-                <button data-tool="pen" class="tool-btn active"><i class="fas fa-pen"></i></button>
-                <button data-tool="arrow" class="tool-btn"><i class="fas fa-arrow-right"></i></button>
-                <button data-tool="rect" class="tool-btn"><i class="fas fa-square"></i></button>
-                <button data-tool="circle" class="tool-btn"><i class="fas fa-circle-notch"></i></button>
-                <button data-tool="text" class="tool-btn"><i class="fas fa-font"></i></button>
-                <div class="color-swatches">
-                    <button data-color="#ef4444" class="color-swatch active" style="background:#ef4444"></button>
-                    <button data-color="#fbbf24" class="color-swatch" style="background:#fbbf24"></button>
-                    <button data-color="#22c55e" class="color-swatch" style="background:#22c55e"></button>
-                    <button data-color="#3b82f6" class="color-swatch" style="background:#3b82f6"></button>
-                </div>
-                <button onclick="undoDraw()" class="tool-btn"><i class="fas fa-undo"></i></button>
-                <button onclick="clearDraw()" class="tool-btn"><i class="fas fa-trash"></i></button>
+        </div>
+    </div>
+
+    <!-- Custom Image Editor (Google Photos style Dark UI) -->
+    <div id="imageEditor" class="modal-overlay hidden bg-[#111] flex flex-col" style="z-index: 1020;">
+        <div class="w-full p-4 flex justify-between items-center text-white">
+            <button onclick="closeEditor()" class="text-md px-4 py-2 rounded-full bg-white/10">Cancel</button>
+            <button onclick="saveEditorAndPreview()" class="text-md px-4 py-2 rounded-full bg-[#00a884] font-bold">Done</button>
+        </div>
+        <div class="flex-1 flex items-center justify-center overflow-hidden p-2 relative">
+            <canvas id="editorCanvas" class="max-w-full max-h-full object-contain"></canvas>
+            
+            <!-- Color Slider on Right -->
+            <div class="absolute right-2 top-10 bottom-10 w-10 flex flex-col items-center justify-center gap-2">
+                <input type="color" id="colorPicker" value="#25d366" class="w-8 h-8 rounded-full overflow-hidden border-0 p-0 cursor-pointer">
+                <input type="range" id="brushSize" min="2" max="20" value="5" class="h-32 -rotate-90 w-8 accent-[#00a884]">
             </div>
-            <div class="editor-canvas-wrap"><canvas id="editorCanvas"></canvas></div>
+        </div>
+        <div class="w-full p-4 bg-black flex justify-around items-center text-white text-2xl border-t border-white/10">
+            <button onclick="undoDraw()" class="p-3"><i class="fas fa-undo"></i></button>
+            <button onclick="setEditorTool('pen')" id="toolPen" class="p-3 bg-white/20 rounded-full"><i class="fas fa-pen"></i></button>
+            <button onclick="setEditorTool('text')" id="toolText" class="p-3"><i class="fas fa-font"></i></button>
+            <button onclick="clearDraw()" class="p-3"><i class="fas fa-trash"></i></button>
         </div>
     </div>
 
