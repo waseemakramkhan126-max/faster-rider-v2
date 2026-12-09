@@ -62,7 +62,7 @@ function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c
 function formatSize(bytes) { if (!bytes) return '0 B'; if (bytes < 1024) return bytes + ' B'; if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' kB'; return (bytes / (1024 * 1024)).toFixed(1) + ' MB'; }
 function getTypeFromFile(file) { const mime = file.type || ''; if (mime.startsWith('image/')) return 'image'; if (mime.startsWith('video/')) return 'video'; if (mime.startsWith('audio/')) return 'voice'; return 'document'; }
 
-// Upload Wrapper (No Top Progress, only background task)
+// Upload Wrapper (Background Task)
 async function uploadToR2WithProgress(file, opts = {}) {
     const onProgress = opts.onProgress || (() => {});
     const estMs = Math.max(2000, (file.size / (1024 * 1024)) * 500);
@@ -75,7 +75,7 @@ async function uploadToR2WithProgress(file, opts = {}) {
 }
 
 // ================================================================
-//  Render Bubbles (WhatsApp Exact UI)
+//  Render Bubbles (WhatsApp Exact UI & Fixes)
 // ================================================================
 function renderBubble(m) {
     const isMe = m.sender_phone === riderPhone;
@@ -84,6 +84,7 @@ function renderBubble(m) {
     const uploading = m.status === 'uploading';
     const failed = m.status === 'failed';
 
+    // Status Ticks / Clock
     let metaHtml = '';
     if (uploading) {
         metaHtml = `<i class="fas fa-clock text-gray-400"></i>`;
@@ -94,8 +95,9 @@ function renderBubble(m) {
     }
 
     let mediaHtml = '';
-    let showText = m.message && m.type !== 'document' && m.type !== 'voice' && !uploading;
+    let showText = m.message && m.type !== 'document' && m.type !== 'voice';
 
+    // 1. VOICE NOTES
     if (m.type === 'voice') {
         showText = false; 
         if (uploading) {
@@ -132,18 +134,24 @@ function renderBubble(m) {
             </div>`;
         }
     } 
-    else if (uploading) {
+    // 2. FAILED MEDIA (Image/Video/Doc) - Image gayab, Sirf Resend Button
+    else if (failed) {
+        showText = false; // Hide caption if media failed
+        mediaHtml = `<div class="p-4 text-center text-red-500 text-xs border border-red-200 rounded-lg bg-red-50 cursor-pointer" onclick="retryUpload('${m.id}')">
+            <i class="fas fa-exclamation-triangle text-2xl mb-2"></i><br>Upload failed. <b>Tap to resend</b>.
+        </div>`;
+    } 
+    // 3. UPLOADING MEDIA (Image/Video/Doc) - Except Text
+    else if (uploading && m.type !== 'text') {
         if (m.file_url && m.type === 'image') {
+            // Image preview with spinner
             mediaHtml = `<div class="media-container"><img src="${m.file_url}" class="bubble-media" style="opacity:0.7;"><div class="wa-spinner-overlay"><div class="wa-spinner"></div></div></div>`;
         } else {
+            // Video/Doc spinner
             mediaHtml = `<div class="media-container"><div class="wa-spinner"></div></div>`;
         }
     } 
-    else if (failed) {
-        mediaHtml = `<div class="p-3 text-red-500 text-xs text-center border border-red-200 rounded-lg bg-red-50 cursor-pointer" onclick="retryUpload('${m.id}')">
-            <i class="fas fa-exclamation-triangle mb-1 text-lg"></i><br>Upload failed. <b>Tap to resend</b>.
-        </div>`;
-    } 
+    // 4. NORMAL MEDIA
     else if (m.type === 'image' && m.file_url) {
         mediaHtml = `<div class="media-container">
             <img src="${m.file_url}" class="bubble-media" loading="lazy" onclick="openFullScreenImage('${m.file_url}', 'image')"
@@ -173,7 +181,7 @@ function renderAll(arr) { const box = document.getElementById('chatBox'); box.in
 function appendBubble(m) { const box = document.getElementById('chatBox'); box.insertAdjacentHTML('beforeend', renderBubble(m)); box.scrollTop = box.scrollHeight; }
 
 // ================================================================
-//  OPTIMISTIC SEND & RETRY LOGIC
+//  OPTIMISTIC SEND & RETRY LOGIC (No Blinking)
 // ================================================================
 function retryUpload(tempId) {
     const p = pendingUploads[tempId];
@@ -205,11 +213,19 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
     }
 
     if (success) {
-        document.querySelector(`[data-mid="${tempId}"]`)?.remove();
+        // No Blink: Replace instead of Remove+Append
+        const oldBubble = document.querySelector(`[data-mid="${tempId}"]`);
         removeTempFromCache(tempId);
         delete pendingUploads[tempId];
         if (localUrl) URL.revokeObjectURL(localUrl);
-        await sendUploadedMedia(type, url, caption);
+        
+        const { data, error } = await _supabase.from('order_chats').insert([{ order_id: orderId, sender_phone: riderPhone, message: caption, type, file_url: url, status: 'sent' }]).select().single();
+        if (!error && data) {
+            const cache = readCache(); 
+            if (!cache.some(m => m.id === data.id)) { cache.push(data); writeCache(cache); }
+            if (oldBubble) oldBubble.outerHTML = renderBubble(data);
+            else appendBubble(data);
+        }
     } else {
         const b = document.querySelector(`[data-mid="${tempId}"]`);
         if (b) b.outerHTML = renderBubble({ ...tempMsg, file_url: localUrl, status: 'failed' });
@@ -252,11 +268,15 @@ async function sendMsg(type, content = '', fUrl = null) {
     const tempMsg = { id: tempId, sender_phone: riderPhone, message: text, type: 'text', file_url: null, status: 'uploading', created_at: new Date().toISOString() };
     appendBubble(tempMsg); addTempToCache(tempMsg);
     inp.value = ''; inp.style.height = '36px'; toggleButtons();
+    
     try {
         const { data, error } = await _supabase.from('order_chats').insert([{ order_id: orderId, sender_phone: riderPhone, message: text, type: 'text', file_url: null, status: 'sent' }]).select().single();
         if (error) throw error;
-        document.querySelector(`[data-mid="${tempId}"]`)?.remove(); removeTempFromCache(tempId);
-        const cache = readCache(); if (!cache.some(m => m.id === data.id)) { cache.push(data); writeCache(cache); appendBubble(data); }
+        const oldBubble = document.querySelector(`[data-mid="${tempId}"]`);
+        removeTempFromCache(tempId);
+        const cache = readCache(); if (!cache.some(m => m.id === data.id)) { cache.push(data); writeCache(cache); }
+        if (oldBubble) oldBubble.outerHTML = renderBubble(data);
+        else appendBubble(data);
     } catch (e) { 
         const b = document.querySelector(`[data-mid="${tempId}"]`); if(b) b.classList.add('failed'); 
         let cache = readCache(); let idx = cache.findIndex(m => m.id === tempId);
@@ -365,13 +385,15 @@ function openEditorForFile(file) {
             editorState = { 
                 canvas, ctx, img, file, tool: 'pen', color: '#25d366', lineWidth: 5, 
                 drawing: false, startX: 0, startY: 0, history: [ctx.getImageData(0, 0, canvas.width, canvas.height)],
-                isCropping: false, cropBox: {x: 20, y: 20, w: canvas.width-40, h: canvas.height-40}
+                isCropping: false, cropBox: {x: 50, y: 50, w: canvas.width - 100, h: canvas.height - 100}
             };
             document.getElementById('imageEditor').classList.remove('hidden');
             document.getElementById('colorPicker').value = '#25d366';
             document.getElementById('brushSize').value = 5;
             setEditorTool('pen');
             attachEditorEvents();
+            // Delay to ensure canvas is fully rendered before placing crop box
+            setTimeout(() => updateCropBoxUI(), 100); 
         }; img.src = e.target.result;
     }; reader.readAsDataURL(file);
 }
@@ -394,17 +416,23 @@ function setEditorTool(tool) {
 }
 
 function updateCropBoxUI() {
+    if (!editorState.isCropping) return;
     const overlay = document.getElementById('editorCropOverlay');
     const canvas = editorState.canvas;
+    const container = document.getElementById('editorContainer');
     const rect = canvas.getBoundingClientRect();
-    const box = editorState.cropBox;
+    const containerRect = container.getBoundingClientRect();
     
-    // Convert canvas coords to display coords
+    const canvasX = rect.left - containerRect.left;
+    const canvasY = rect.top - containerRect.top;
+    
     const scaleX = rect.width / canvas.width;
     const scaleY = rect.height / canvas.height;
     
-    overlay.style.left = (rect.left + box.x * scaleX) + 'px';
-    overlay.style.top = (rect.top + box.y * scaleY) + 'px';
+    const box = editorState.cropBox;
+    
+    overlay.style.left = (canvasX + box.x * scaleX) + 'px';
+    overlay.style.top = (canvasY + box.y * scaleY) + 'px';
     overlay.style.width = (box.w * scaleX) + 'px';
     overlay.style.height = (box.h * scaleY) + 'px';
 }
@@ -414,9 +442,10 @@ function closeEditor() { document.getElementById('imageEditor').classList.add('h
 function saveEditorAndPreview() {
     if (editorState.isCropping) {
         // Apply Crop
-        const { canvas, ctx, cropBox } = editorState;
+        const { canvas, cropBox } = editorState;
         const croppedCanvas = document.createElement('canvas');
-        croppedCanvas.width = cropBox.w; croppedCanvas.height = cropBox.h;
+        croppedCanvas.width = cropBox.w; 
+        croppedCanvas.height = cropBox.h;
         croppedCanvas.getContext('2d').drawImage(canvas, cropBox.x, cropBox.y, cropBox.w, cropBox.h, 0, 0, cropBox.w, cropBox.h);
         
         croppedCanvas.toBlob(blob => {
@@ -442,9 +471,10 @@ function attachEditorEvents() {
     const getPos = e => { const r = canvas.getBoundingClientRect(); const p = e.touches ? e.touches[0] : e.changedTouches ? e.changedTouches[0] : e; return { x: (p.clientX - r.left) * (canvas.width / r.width), y: (p.clientY - r.top) * (canvas.height / r.height) }; };
     
     const start = e => { 
-        e.preventDefault(); const pos = getPos(e); 
-        if (editorState.isCropping) return; // Handle crop drag separately if needed
+        e.preventDefault(); 
+        if (editorState.isCropping) return; // Don't draw if cropping
         
+        const pos = getPos(e); 
         editorState.drawing = true; editorState.startX = pos.x; editorState.startY = pos.y; 
         editorState.history.push(editorState.ctx.getImageData(0,0,canvas.width,canvas.height)); if(editorState.history.length>30) editorState.history.shift(); 
         if(editorState.tool==='text'){ 
@@ -462,35 +492,45 @@ function attachEditorEvents() {
     canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); canvas.addEventListener('mouseup', end); canvas.addEventListener('mouseleave', end);
     canvas.addEventListener('touchstart', start, {passive:false}); canvas.addEventListener('touchmove', move, {passive:false}); canvas.addEventListener('touchend', end);
     
-    // Crop Drag Logic
-    const overlay = document.getElementById('editorCropOverlay');
-    let startX, startY, startLeft, startTop;
-    const cropStart = (e) => {
-        if (!editorState.isCropping) return;
-        e.preventDefault(); const p = e.touches ? e.touches[0] : e;
-        startX = p.clientX; startY = p.clientY;
-        startLeft = editorState.cropBox.x; startTop = editorState.cropBox.y;
-        document.addEventListener('mousemove', cropMove); document.addEventListener('mouseup', cropEnd);
-        document.addEventListener('touchmove', cropMove, {passive: false}); document.addEventListener('touchend', cropEnd);
-    };
-    const cropMove = (e) => {
-        e.preventDefault(); const p = e.touches ? e.touches[0] : e;
-        const dx = (p.clientX - startX) * (canvas.width / canvas.getBoundingClientRect().width);
-        const dy = (p.clientY - startY) * (canvas.height / canvas.getBoundingClientRect().height);
+    // Crop Drag Logic (Attached globally once)
+    if (!window._cropEventsAttached) {
+        window._cropEventsAttached = true;
+        const overlay = document.getElementById('editorCropOverlay');
+        let startX, startY, startLeft, startTop;
         
-        editorState.cropBox.x = Math.max(0, Math.min(canvas.width - editorState.cropBox.w, startLeft + dx));
-        editorState.cropBox.y = Math.max(0, Math.min(canvas.height - editorState.cropBox.h, startTop + dy));
-        updateCropBoxUI();
-    };
-    const cropEnd = () => {
-        document.removeEventListener('mousemove', cropMove); document.removeEventListener('mouseup', cropEnd);
-        document.removeEventListener('touchmove', cropMove); document.removeEventListener('touchend', cropEnd);
-    };
-    overlay.addEventListener('mousedown', cropStart); overlay.addEventListener('touchstart', cropStart, {passive: false});
+        const cropStart = (e) => {
+            if (!editorState.isCropping) return;
+            e.preventDefault(); const p = e.touches ? e.touches[0] : e;
+            startX = p.clientX; startY = p.clientY;
+            startLeft = editorState.cropBox.x; startTop = editorState.cropBox.y;
+            document.addEventListener('mousemove', cropMove); document.addEventListener('mouseup', cropEnd);
+            document.addEventListener('touchmove', cropMove, {passive: false}); document.addEventListener('touchend', cropEnd);
+        };
+        const cropMove = (e) => {
+            e.preventDefault(); const p = e.touches ? e.touches[0] : e;
+            const dx = (p.clientX - startX) * (editorState.canvas.width / editorState.canvas.getBoundingClientRect().width);
+            const dy = (p.clientY - startY) * (editorState.canvas.height / editorState.canvas.getBoundingClientRect().height);
+            
+            editorState.cropBox.x = Math.max(0, Math.min(editorState.canvas.width - editorState.cropBox.w, startLeft + dx));
+            editorState.cropBox.y = Math.max(0, Math.min(editorState.canvas.height - editorState.cropBox.h, startTop + dy));
+            updateCropBoxUI();
+        };
+        const cropEnd = () => {
+            document.removeEventListener('mousemove', cropMove); document.removeEventListener('mouseup', cropEnd);
+            document.removeEventListener('touchmove', cropMove); document.removeEventListener('touchend', cropEnd);
+        };
+        overlay.addEventListener('mousedown', cropStart); overlay.addEventListener('touchstart', cropStart, {passive: false});
+    }
 }
 
 function undoDraw() { if(editorState.history.length>1){ editorState.history.pop(); editorState.ctx.putImageData(editorState.history[editorState.history.length-1],0,0); } }
-function clearDraw() { const { ctx, canvas, img } = editorState; ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)]; }
+function clearDraw() { 
+    const { ctx, canvas, img } = editorState; 
+    ctx.clearRect(0, 0, canvas.width, canvas.height); 
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height); 
+    // Reset history to original state so Undo works properly after clear
+    editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)]; 
+}
 
 // ================================================================
 //  History Back Button
@@ -600,7 +640,7 @@ function toggleSpeed(btn, url) {
 }
 
 // ================================================================
-//  Misc
+//  Misc & Actions
 // ================================================================
 function showMsgActions(id, canEdit) { pendingMsgId = id; document.getElementById('actEdit').style.display = canEdit ? 'flex' : 'none'; document.getElementById('msgActionSheet').classList.remove('hidden'); }
 function closeActionSheet() { document.getElementById('msgActionSheet').classList.add('hidden'); pendingMsgId = null; }
