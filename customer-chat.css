@@ -37,7 +37,7 @@ body { font-family: 'Plus Jakarta Sans', sans-serif; height: 100dvh; }
 
 /* Voice Uploading & Failed EXACT UI */
 .wa-uploading-ring { width: 36px; height: 36px; border-radius: 50%; border: 3px solid #25d366; display: flex; align-items: center; justify-content: center; color: #25d366; font-size: 16px; animation: spin 1s linear infinite; }
-.wa-uploading-ring i { animation: spin-reverse 1s linear infinite; } /* To keep X straight */
+.wa-uploading-ring i { animation: spin-reverse 1s linear infinite; }
 .wa-failed-ring { width: 36px; height: 36px; border-radius: 50%; border: 3px solid #ef4444; display: flex; align-items: center; justify-content: center; color: #ef4444; font-size: 16px; cursor: pointer; }
 .wa-uploading-dots { flex: 1; height: 20px; background-image: radial-gradient(circle, #9ca3af 1.5px, transparent 1.5px); background-size: 4px 100%; background-position: center; opacity: 0.6; }
 
@@ -58,12 +58,22 @@ body { font-family: 'Plus Jakarta Sans', sans-serif; height: 100dvh; }
 .modal-overlay.hidden { display: none !important; pointer-events: none !important; }
 
 #editorCanvas { display: block; touch-action: none; }
-#editorCropOverlay { position: absolute; border: 2px solid white; box-shadow: 0 0 0 9999px rgba(0,0,0,0.6); z-index: 10; cursor: move; }
 
+/* === CROP OVERLAY & HANDLES (Fixed) === */
+#editorCropOverlay { position: absolute; border: 2px solid white; box-shadow: 0 0 0 9999px rgba(0,0,0,0.6); z-index: 10; cursor: move; touch-action: none; }
+
+.crop-grid-line { position: absolute; background: rgba(255,255,255,0.4); pointer-events: none; }
 .h-line-1 { top: 33.33%; left: 0; right: 0; height: 1px; }
 .h-line-2 { top: 66.66%; left: 0; right: 0; height: 1px; }
 .v-line-1 { left: 33.33%; top: 0; bottom: 0; width: 1px; }
 .v-line-2 { left: 66.66%; top: 0; bottom: 0; width: 1px; }
+
+.crop-handle { position: absolute; width: 20px; height: 20px; background: white; border-radius: 50%; z-index: 20; touch-action: none; box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+.top-left { top: -10px; left: -10px; cursor: nwse-resize; }
+.top-right { top: -10px; right: -10px; cursor: nesw-resize; }
+.bottom-left { bottom: -10px; left: -10px; cursor: nesw-resize; }
+.bottom-right { bottom: -10px; right: -10px; cursor: nwse-resize; }
+/* ======================================= */
 
 .camera-box { background: #000; border-radius: 20px; overflow: hidden; width: 100%; max-width: 440px; position: relative; }
 .camera-video { width: 100%; height: auto; max-height: 70vh; }
