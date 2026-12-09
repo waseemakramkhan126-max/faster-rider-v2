@@ -113,3 +113,11 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 15px
 .confirm-box { background: #fff; border-radius: 20px; padding: 24px 20px; max-width: 340px; width: 100%; text-align: center; }
 .btn-cancel, .btn-danger { flex: 1; padding: 12px; border-radius: 12px; border: none; font-weight: 700; cursor: pointer; }
 .btn-cancel { background: #f3f4f6; } .btn-danger { background: #dc2626; color: #fff; }
+
+/* WhatsApp Document Bubble */
+.wa-doc-bubble { display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,0.06); padding: 8px 10px; border-radius: 8px; margin-bottom: 4px; cursor: pointer; border: 1px solid rgba(0,0,0,0.05); }
+.wa-doc-icon { width: 38px; height: 46px; border-radius: 4px; display: flex; align-items: center; justify-content: center; color: white; font-size: 10px; font-weight: bold; position: relative; flex-shrink: 0; box-shadow: 0 1px 2px rgba(0,0,0,0.2); }
+.wa-doc-icon::after { content: ''; position: absolute; top: 0; right: 0; border-width: 0 10px 10px 0; border-style: solid; border-color: transparent rgba(255,255,255,0.4) transparent transparent; }
+.wa-doc-info { flex: 1; min-width: 0; }
+.wa-doc-name { font-size: 13px; font-weight: 600; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wa-doc-size { font-size: 10px; color: #6b7280; margin-top: 2px; }
