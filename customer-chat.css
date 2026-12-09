@@ -1,85 +1,79 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
 
 body { font-family: 'Plus Jakarta Sans', sans-serif; height: 100dvh; }
-.chat-bg {
-    background-color: #e5ddd5;
-    background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png');
-    background-attachment: fixed; background-blend-mode: overlay;
-}
+.chat-bg { background-color: #e5ddd5; background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png'); background-attachment: fixed; background-blend-mode: overlay; }
 
-/* ===== Bubbles ===== */
-.bubble { max-width: 85%; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word;
-          padding: 6px 10px; margin-bottom: 4px; box-shadow: 0 1px 1px rgba(0,0,0,0.1);
-          animation: pop 0.2s ease-out; position: relative; transition: background 0.2s; }
-.bubble-in  { background: #fff;   border-radius: 0 15px 15px 15px; align-self: flex-start; }
+/* Bubbles */
+.bubble { max-width: 85%; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word; padding: 6px 10px; margin-bottom: 4px; box-shadow: 0 1px 1px rgba(0,0,0,0.1); animation: pop 0.2s ease-out; position: relative; transition: background 0.2s; }
+.bubble-in  { background: #fff; border-radius: 0 15px 15px 15px; align-self: flex-start; }
 .bubble-out { background: #dcf8c6; border-radius: 15px 0 15px 15px; align-self: flex-end; }
 .bubble.selected { outline: 3px solid #128c7e; background: #d0f4e8; }
-.bubble.failed { background: #fecaca; }
+.bubble.failed { background: #fee2e2 !important; }
 .bubble-text { font-size: 14px; line-height: 1.3; color: #111827; white-space: pre-wrap; }
 .bubble-meta { font-size: 9px; color: #6b7280; text-align: right; margin-top: 4px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .tick-blue { color: #34b7f1; }
 
-/* ===== WhatsApp Media Loading Spinner ===== */
+/* Media Container & Spinner */
 .media-container { position: relative; border-radius: 8px; margin-bottom: 4px; overflow: hidden; min-height: 120px; display: flex; align-items: center; justify-content: center; background: #e5e5e5; }
 .bubble-media { width: 100%; max-height: 250px; object-fit: cover; display: block; }
-.wa-spinner-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.2); display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; }
+.wa-spinner-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; }
 .wa-spinner { width: 44px; height: 44px; border: 4px solid rgba(255,255,255,0.4); border-top-color: #25d366; border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { 100% { transform: rotate(360deg); } }
 
-/* ===== Custom Voice Note Bubble ===== */
-.voice-bubble { display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,0.05); padding: 6px 10px; border-radius: 20px; margin-bottom: 4px; min-width: 180px; }
-.voice-play-btn { width: 34px; height: 34px; border-radius: 50%; background: #128c7e; color: white; border: none; display: flex; align-items: center; justify-content: center; font-size: 14px; cursor: pointer; position: relative; flex-shrink: 0; }
-.voice-play-btn.loading::after { content: ''; position: absolute; inset: -3px; border: 2px solid #128c7e; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
-.voice-waveform { flex: 1; height: 24px; background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="24"><rect x="0" y="10" width="2" height="4" fill="%23999"/><rect x="4" y="6" width="2" height="12" fill="%23999"/><rect x="8" y="2" width="2" height="20" fill="%23999"/><rect x="12" y="8" width="2" height="8" fill="%23999"/><rect x="16" y="4" width="2" height="16" fill="%23999"/><rect x="20" y="10" width="2" height="4" fill="%23999"/><rect x="24" y="6" width="2" height="12" fill="%23999"/></svg>') repeat-x center; opacity: 0.5; }
-.voice-duration { font-size: 11px; color: #4b5563; font-weight: 600; }
+/* WhatsApp Voice Bubble UI */
+.wa-voice-bubble { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; border-radius: 12px; min-width: 250px; position: relative; }
+.wa-voice-left { position: relative; width: 42px; height: 42px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.wa-voice-avatar { width: 100%; height: 100%; border-radius: 50%; background: #e5e5e5; object-fit: cover; border: 1px solid rgba(0,0,0,0.05); }
+.wa-voice-mic-badge { position: absolute; bottom: -2px; right: -4px; background: #128c7e; color: white; width: 16px; height: 16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 8px; border: 1.5px solid #dcf8c6; }
+.wa-voice-body { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wa-voice-top { display: flex; align-items: center; gap: 8px; }
+.wa-play-btn { background: none; border: none; font-size: 18px; color: #4b5563; cursor: pointer; padding: 0; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.wa-speed-btn { background: #667781; color: #fff; border: none; border-radius: 12px; font-size: 10px; font-weight: bold; padding: 2px 6px; cursor: pointer; flex-shrink: 0; }
+.wa-waveform { flex: 1; height: 20px; position: relative; display: flex; align-items: center; cursor: pointer; overflow: hidden; }
+.wa-waveform-bg { width: 100%; height: 100%; background-image: radial-gradient(circle, #9ca3af 1.5px, transparent 1.5px); background-size: 4px 100%; background-position: center; pointer-events: none; opacity: 0.6; }
+.wa-waveform-progress { position: absolute; left: 0; top: 0; bottom: 0; background-image: radial-gradient(circle, #128c7e 1.5px, transparent 1.5px); background-size: 4px 100%; background-position: center; width: 0%; pointer-events: none; }
+.wa-waveform-dot { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 12px; height: 12px; background: #6b7280; border-radius: 50%; left: 0%; pointer-events: none; transition: transform 0.1s; }
+.wa-voice-bubble.playing .wa-waveform-dot { background: #128c7e; transform: translate(-50%, -50%) scale(1.2); }
+.wa-voice-bottom { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #667781; font-weight: 500; }
+.wa-uploading-spinner { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #25d366; border-top-color: transparent; animation: spin 1s linear infinite; }
+.wa-failed-icon { width: 32px; height: 32px; border-radius: 50%; background: #ef4444; color: white; display: flex; align-items: center; justify-content: center; font-size: 16px; cursor: pointer; }
+.wa-uploading-dots { flex: 1; height: 20px; background-image: radial-gradient(circle, #9ca3af 1.5px, transparent 1.5px); background-size: 4px 100%; background-position: center; opacity: 0.6; }
 
-/* ===== Recording Bar ===== */
+/* Recording Bar */
 .recording-bar { position: fixed; bottom: 0; left: 0; right: 0; background: #1f2c34; padding: 12px 16px; display: flex; align-items: center; z-index: 50; animation: slideUp 0.3s ease-out; box-shadow: 0 -2px 10px rgba(0,0,0,0.2); }
 @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
 .recording-wave { display: flex; align-items: center; gap: 2px; height: 24px; overflow: hidden; }
 .recording-dot { width: 8px; height: 8px; background: #ef4444; border-radius: 50%; animation: pulse-red 1s infinite; }
 
-/* ===== Modals ===== */
+/* Modals */
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 999; }
 .modal-overlay.hidden { display: none !important; pointer-events: none !important; }
 
-/* ===== Image Viewer ===== */
-#imageViewerModal img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
-
-/* ===== Crop Styles ===== */
+/* Crop */
 #cropOverlay { position: absolute; border: 2px solid white; box-shadow: 0 0 0 9999px rgba(0,0,0,0.6); z-index: 10; }
 .crop-grid-line { position: absolute; background: rgba(255,255,255,0.4); pointer-events: none; }
 .h-line-1 { top: 33.33%; left: 0; right: 0; height: 1px; }
 .h-line-2 { top: 66.66%; left: 0; right: 0; height: 1px; }
 .v-line-1 { left: 33.33%; top: 0; bottom: 0; width: 1px; }
 .v-line-2 { left: 66.66%; top: 0; bottom: 0; width: 1px; }
-.crop-handle { position: absolute; width: 20px; height: 20px; background: transparent; z-index: 20; }
-.top-left { top: -10px; left: -10px; cursor: nwse-resize; }
-.top-right { top: -10px; right: -10px; cursor: nesw-resize; }
-.bottom-left { bottom: -10px; left: -10px; cursor: nesw-resize; }
-.bottom-right { bottom: -10px; right: -10px; cursor: nwse-resize; }
 
-/* ===== Editor ===== */
-#editorCanvas { display: block; touch-action: none; }
-input[type=range] { -webkit-appearance: none; background: rgba(255,255,255,0.2); border-radius: 5px; }
-input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 15px; width: 15px; border-radius: 50%; background: #00a884; cursor: pointer; }
-
-/* ===== Misc ===== */
-.status-dot { width: 8px; height: 8px; border-radius: 50%; transition: all 0.3s ease; }
-.status-online { background-color: #4ade80; box-shadow: 0 0 5px #4ade80; }
-.status-active { background-color: #ef4444; animation: pulse-red 1s infinite; }
-@keyframes pulse-red { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.3); opacity: 0.7; } }
-.animate-pop { animation: pop 0.2s ease-out; }
-@keyframes pop { 0% { transform: scale(0.9); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
-.footer-icon-btn { color: #6b7280; font-size: 20px; padding: 4px 8px; }
-.attach-sheet { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #fff; border-radius: 24px; padding: 16px; max-width: 340px; width: 100%; }
-.attach-item { display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: none; cursor: pointer; }
-.attach-icon { width: 52px; height: 52px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 22px; }
+/* Camera & Editor */
 .camera-box { background: #000; border-radius: 20px; overflow: hidden; width: 100%; max-width: 440px; position: relative; }
 .camera-video { width: 100%; height: auto; max-height: 70vh; }
 .camera-controls { position: absolute; bottom: 20px; left: 0; right: 0; display: flex; justify-content: space-around; align-items: center; }
 .camera-btn { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,0.25); color: #fff; border: none; font-size: 18px; }
 .capture-btn { background: #fff; color: #dc2626; font-size: 34px; width: 68px; height: 68px; display: flex; align-items: center; justify-content: center; }
+#editorCanvas { display: block; touch-action: none; }
+input[type=range] { -webkit-appearance: none; background: rgba(255,255,255,0.2); border-radius: 5px; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 15px; width: 15px; border-radius: 50%; background: #00a884; cursor: pointer; }
+
+/* Misc */
+.status-dot { width: 8px; height: 8px; border-radius: 50%; transition: all 0.3s ease; }
+.status-online { background-color: #4ade80; box-shadow: 0 0 5px #4ade80; }
+.footer-icon-btn { color: #6b7280; font-size: 20px; padding: 4px 8px; }
+.attach-sheet { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #fff; border-radius: 24px; padding: 16px; max-width: 340px; width: 100%; }
+.attach-item { display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: none; cursor: pointer; }
+.attach-icon { width: 52px; height: 52px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 22px; }
 .action-sheet { background: #fff; border-radius: 18px; width: 100%; max-width: 340px; display: flex; flex-direction: column; overflow: hidden;}
 .action-item { padding: 16px 20px; background: none; border: none; text-align: left; font-size: 14px; font-weight: 600; display: flex; gap: 12px; cursor: pointer; border-bottom: 1px solid #f3f4f6;}
 .action-item.danger { color: #dc2626; }
@@ -87,8 +81,6 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 15px
 .confirm-box { background: #fff; border-radius: 20px; padding: 24px 20px; max-width: 340px; width: 100%; text-align: center; }
 .btn-cancel, .btn-danger { flex: 1; padding: 12px; border-radius: 12px; border: none; font-weight: 700; cursor: pointer; }
 .btn-cancel { background: #f3f4f6; } .btn-danger { background: #dc2626; color: #fff; }
-
-/* Top Progress */
 .top-progress { position: fixed; top: 0; left: 0; right: 0; z-index: 100; }
 .top-progress-inner { background: #075e54; color: #fff; padding: 8px 12px; display: flex; align-items: center; gap: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
 .top-progress-icon { font-size: 16px; animation: pulse-red 1.2s infinite; }
@@ -97,247 +89,3 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 15px
 .top-progress-track { width: 100%; height: 3px; background: rgba(255,255,255,0.25); border-radius: 2px; overflow: hidden; }
 .top-progress-bar { height: 100%; background: #fff; transition: width 0.2s; border-radius: 2px; }
 .top-progress-close { color: rgba(255,255,255,0.7); background: none; border: none; font-size: 14px; cursor: pointer; }
-
-/* Failed message style */
-.bubble.failed {
-    background: #fee2e2 !important;
-    border: 1px solid #f87171;
-}
-
-/* ===== WhatsApp Exact Voice Note Styles ===== */
-.wa-voice-bubble {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 10px 6px 6px;
-    border-radius: 12px;
-    min-width: 250px;
-    position: relative;
-    border-top-left-radius: 0; /* Bubble tail effect */
-}
-
-.wa-voice-avatar {
-    width: 40px; height: 40px;
-    border-radius: 50%;
-    background: #fff;
-    display: flex; align-items: center; justify-content: center;
-    color: #128c7e; font-size: 20px;
-    border: 1px solid #e5e5e5;
-    flex-shrink: 0;
-    overflow: hidden;
-}
-.wa-voice-avatar img { width: 100%; height: 100%; object-fit: cover; }
-
-.wa-voice-body {
-    flex: 1;
-    display: flex; flex-direction: column; gap: 2px;
-    min-width: 0;
-}
-
-.wa-voice-top {
-    display: flex; align-items: center; gap: 8px;
-}
-
-/* Speed Button (1x) */
-.wa-speed-btn {
-    background: #667781; color: #fff;
-    border: none; border-radius: 12px;
-    font-size: 10px; font-weight: bold;
-    padding: 3px 8px; cursor: pointer;
-    flex-shrink: 0;
-}
-
-/* Play Button */
-.wa-play-btn {
-    background: none; border: none;
-    font-size: 16px; color: #111827;
-    cursor: pointer; padding: 0;
-    width: 20px; height: 24px;
-    display: flex; align-items: center; justify-content: center;
-    flex-shrink: 0;
-}
-
-/* Waveform */
-.wa-waveform {
-    flex: 1; height: 24px;
-    position: relative;
-    display: flex; align-items: center;
-    cursor: pointer;
-}
-.wa-wave-bg {
-    width: 100%; height: 12px;
-    background-image: radial-gradient(circle, #9ca3af 1.5px, transparent 1.5px);
-    background-size: 5px 5px;
-    background-position: center;
-    pointer-events: none;
-}
-.wa-wave-progress {
-    position: absolute; left: 0; top: 50%; transform: translateY(-50%);
-    height: 12px;
-    background-image: radial-gradient(circle, #128c7e 1.5px, transparent 1.5px);
-    background-size: 5px 5px;
-    background-position: center;
-    width: 0%;
-    overflow: hidden;
-    pointer-events: none;
-}
-.wa-wave-dot {
-    position: absolute; top: 50%; transform: translate(-50%, -50%);
-    width: 10px; height: 10px;
-    background: #34b7f1; border-radius: 50%;
-    left: 0%;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.3);
-    pointer-events: none;
-}
-
-/* Bottom Duration & Time */
-.wa-voice-bottom {
-    display: flex; justify-content: space-between; align-items: center;
-    font-size: 10px; color: #667781;
-    margin-top: 2px;
-}
-
-/* Uploading State UI */
-.wa-uploading-avatar {
-    width: 28px; height: 28px;
-    border-radius: 50%;
-    border: 2px solid #9ca3af;
-    display: flex; align-items: center; justify-content: center;
-    color: #9ca3af; font-size: 12px;
-    flex-shrink: 0;
-}
-.wa-uploading-bar {
-    flex: 1;
-    height: 10px;
-    background-image: radial-gradient(circle, #9ca3af 1.5px, transparent 1.5px);
-    background-size: 5px 5px;
-    background-position: center;
-}
-
-/* ===== WhatsApp Exact Voice Note UI ===== */
-.wa-voice-bubble {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 6px 10px 6px 6px;
-    border-radius: 12px;
-    min-width: 250px;
-    position: relative;
-}
-
-.wa-voice-left {
-    position: relative;
-    width: 42px; height: 42px;
-    flex-shrink: 0;
-    display: flex; align-items: center; justify-content: center;
-}
-
-.wa-voice-avatar {
-    width: 100%; height: 100%;
-    border-radius: 50%;
-    background: #e5e5e5;
-    object-fit: cover;
-    border: 1px solid rgba(0,0,0,0.05);
-}
-
-.wa-voice-mic-badge {
-    position: absolute; bottom: -2px; right: -4px;
-    background: #128c7e; color: white;
-    width: 16px; height: 16px;
-    border-radius: 50%;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 8px;
-    border: 1.5px solid #dcf8c6; /* match bubble bg */
-}
-
-.wa-voice-body {
-    flex: 1;
-    display: flex; flex-direction: column; gap: 4px;
-    min-width: 0;
-}
-
-.wa-voice-top {
-    display: flex; align-items: center; gap: 8px;
-}
-
-.wa-play-btn {
-    background: none; border: none;
-    font-size: 18px; color: #4b5563;
-    cursor: pointer; padding: 0;
-    width: 24px; height: 24px;
-    display: flex; align-items: center; justify-content: center;
-    flex-shrink: 0;
-}
-
-.wa-speed-btn {
-    background: #667781; color: #fff;
-    border: none; border-radius: 12px;
-    font-size: 10px; font-weight: bold;
-    padding: 2px 6px; cursor: pointer;
-    flex-shrink: 0;
-}
-
-/* Waveform with Dots & Progress */
-.wa-waveform {
-    flex: 1; height: 20px;
-    position: relative;
-    display: flex; align-items: center;
-    cursor: pointer;
-    overflow: hidden;
-}
-.wa-waveform-bg {
-    width: 100%; height: 100%;
-    background-image: radial-gradient(circle, #9ca3af 1.5px, transparent 1.5px);
-    background-size: 4px 100%;
-    background-position: center;
-    pointer-events: none;
-    opacity: 0.6;
-}
-.wa-waveform-progress {
-    position: absolute; left: 0; top: 0; bottom: 0;
-    background-image: radial-gradient(circle, #128c7e 1.5px, transparent 1.5px);
-    background-size: 4px 100%;
-    background-position: center;
-    width: 0%;
-    pointer-events: none;
-}
-.wa-waveform-dot {
-    position: absolute; top: 50%; transform: translate(-50%, -50%);
-    width: 12px; height: 12px;
-    background: #6b7280; border-radius: 50%;
-    left: 0%;
-    pointer-events: none;
-    transition: transform 0.1s;
-}
-.wa-voice-bubble.playing .wa-waveform-dot { background: #128c7e; transform: translate(-50%, -50%) scale(1.2); }
-
-.wa-voice-bottom {
-    display: flex; justify-content: space-between; align-items: center;
-    font-size: 11px; color: #667781;
-    font-weight: 500;
-}
-
-/* Uploading / Failed states */
-.wa-uploading-spinner {
-    width: 28px; height: 28px;
-    border-radius: 50%;
-    border: 2px solid #25d366;
-    border-top-color: transparent;
-    animation: spin 1s linear infinite;
-}
-.wa-failed-icon {
-    width: 32px; height: 32px;
-    border-radius: 50%;
-    background: #ef4444;
-    color: white;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 16px;
-    cursor: pointer;
-}
-.wa-uploading-dots {
-    flex: 1; height: 20px;
-    background-image: radial-gradient(circle, #9ca3af 1.5px, transparent 1.5px);
-    background-size: 4px 100%;
-    background-position: center;
-    opacity: 0.6;
-}
