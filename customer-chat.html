@@ -81,16 +81,15 @@
         </div>
     </div>
 
-    <!-- Image Preview & Caption -->
+    <!-- Image/Document Preview & Caption -->
     <div id="imagePreviewModal" class="modal-overlay hidden bg-black/95 flex flex-col" style="z-index: 1000;">
         <div class="w-full p-4 flex justify-between items-center text-white">
-            <!-- FIX: Back button uses history.back() -->
             <button onclick="history.back()" class="text-2xl"><i class="fas fa-times"></i></button>
-            <button onclick="openEditorForPreview()" class="text-xl"><i class="fas fa-pen"></i></button>
+            <button id="previewEditBtn" onclick="openEditorForPreview()" class="text-xl"><i class="fas fa-pen"></i></button>
         </div>
-                <div class="flex-1 flex items-center justify-center overflow-hidden p-2">
+        <div class="flex-1 flex items-center justify-center overflow-hidden p-2">
             <img id="previewImg" class="max-w-full max-h-full object-contain">
-            <!-- Ye line add karein -->
+            <!-- Document Preview UI -->
             <div id="docPreviewImg" class="hidden w-full h-full flex items-center justify-center"></div>
         </div>
         <div class="p-4 bg-[#1f2c34] flex items-center gap-2">
@@ -99,40 +98,36 @@
         </div>
     </div>
 
-    <!-- Full Screen Viewer -->
+    <!-- Full Screen Viewer (Image & Document) -->
     <div id="imageViewerModal" class="modal-overlay hidden bg-black flex flex-col" style="z-index: 1005;">
         <div class="w-full p-4 flex justify-between items-center text-white bg-black/50 absolute top-0 z-50">
-            <!-- FIX: Back arrow uses history.back() -->
             <button onclick="history.back()" class="text-2xl"><i class="fas fa-arrow-left"></i></button>
             <div class="flex items-center gap-6">
                 <button onclick="downloadMedia()" class="text-xl"><i class="fas fa-download"></i></button>
                 <button onclick="shareMedia()" class="text-xl"><i class="fas fa-share-alt"></i></button>
-                <button onclick="openEditorFromViewer()" class="text-xl"><i class="fas fa-pen"></i></button>
+                <button id="viewerEditBtn" onclick="openEditorFromViewer()" class="text-xl"><i class="fas fa-pen"></i></button>
             </div>
         </div>
         <div class="flex-1 flex items-center justify-center overflow-hidden" onclick="if(event.target===this)history.back()">
             <img id="fullScreenImage" class="max-w-full max-h-full object-contain">
+            <!-- IFrame for Document Preview -->
             <iframe id="docViewer" class="w-full h-full hidden bg-white"></iframe>
         </div>
     </div>
 
-    <!-- Image Editor Modal (WITH CROP) -->
+    <!-- Image Editor Modal -->
     <div id="imageEditor" class="modal-overlay hidden bg-[#111] flex flex-col" style="z-index: 1020;">
         <div class="w-full p-4 flex justify-between items-center text-white">
-            <!-- FIX: Cancel button uses history.back() -->
             <button onclick="history.back()" class="text-md px-4 py-2 rounded-full bg-white/10">Cancel</button>
             <button onclick="saveEditorAndPreview()" class="text-md px-4 py-2 rounded-full bg-[#00a884] font-bold">Done</button>
         </div>
         <div class="flex-1 flex items-center justify-center overflow-hidden p-2 relative" id="editorContainer">
             <canvas id="editorCanvas" class="max-w-full max-h-full object-contain"></canvas>
-            <!-- Crop Overlay inside Editor WITH HANDLES -->
             <div id="editorCropOverlay" class="absolute border-2 border-white hidden" style="box-shadow: 0 0 0 9999px rgba(0,0,0,0.6); z-index: 10; touch-action: none;">
                 <div class="crop-grid-line h-line-1"></div>
                 <div class="crop-grid-line h-line-2"></div>
                 <div class="crop-grid-line v-line-1"></div>
                 <div class="crop-grid-line v-line-2"></div>
-                
-                <!-- Drag Handles -->
                 <div class="crop-handle top-left" data-handle="tl"></div>
                 <div class="crop-handle top-right" data-handle="tr"></div>
                 <div class="crop-handle bottom-left" data-handle="bl"></div>
@@ -154,7 +149,7 @@
     </div>
 
     <!-- Action Sheet & Modals -->
-        <div id="msgActionSheet" class="modal-overlay hidden" onclick="if(event.target===this)closeActionSheet()">
+    <div id="msgActionSheet" class="modal-overlay hidden" onclick="if(event.target===this)closeActionSheet()">
         <div class="action-sheet">
             <button id="actEdit" onclick="editMessage()" class="action-item"><i class="fas fa-pen"></i> Edit Message</button>
             <button id="actShare" onclick="shareMessageAction()" class="action-item"><i class="fas fa-share-alt"></i> Share</button>
