@@ -110,6 +110,7 @@
         </div>
         <div class="flex-1 flex items-center justify-center overflow-hidden" onclick="if(event.target===this)history.back()">
             <img id="fullScreenImage" class="max-w-full max-h-full object-contain">
+            <iframe id="docViewer" class="w-full h-full hidden bg-white"></iframe>
         </div>
     </div>
 
@@ -151,9 +152,11 @@
     </div>
 
     <!-- Action Sheet & Modals -->
-    <div id="msgActionSheet" class="modal-overlay hidden" onclick="if(event.target===this)closeActionSheet()">
+        <div id="msgActionSheet" class="modal-overlay hidden" onclick="if(event.target===this)closeActionSheet()">
         <div class="action-sheet">
             <button id="actEdit" onclick="editMessage()" class="action-item"><i class="fas fa-pen"></i> Edit Message</button>
+            <button id="actShare" onclick="shareMessageAction()" class="action-item"><i class="fas fa-share-alt"></i> Share</button>
+            <button onclick="selectAllMessages()" class="action-item"><i class="fas fa-check-double"></i> Select All</button>
             <button id="actDelete" onclick="deleteOne()" class="action-item danger"><i class="fas fa-trash"></i> Delete Message</button>
             <button onclick="startSelection()" class="action-item"><i class="fas fa-check-square"></i> Select Multiple</button>
             <button onclick="closeActionSheet()" class="action-item cancel">Cancel</button>
