@@ -20,9 +20,18 @@ let selectionMode = false;
 let selectedIds = new Set();
 let pendingMsgId = null;
 let confirmCb = null;
-let editorState = { canvas: null, ctx: null, img: null, file: null, tool: 'pen', color: '#ef4444', lineWidth: 4, drawing: false, startX: 0, startY: 0, history: [] };
 let cameraStream = null;
 let cameraFacing = 'environment';
+
+// Active Media State (For Viewer)
+let activeMediaUrl = null;
+let activeMediaType = null;
+
+// Editor State
+let editorState = { canvas: null, ctx: null, img: null, file: null, tool: 'pen', color: '#25d366', lineWidth: 5, drawing: false, startX: 0, startY: 0, history: [] };
+
+// Crop State
+let cropState = { img: null, file: null, isDragging: false, startX: 0, startY: 0, rect: { x: 50, y: 50, w: 200, h: 200 } };
 
 // Cache
 const CACHE_KEY = 'chat_cache_' + orderId;
@@ -35,8 +44,6 @@ function lastTs(arr) { let mx = null; for (const m of arr) if (m.created_at && (
 function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function formatSize(bytes) { if (!bytes) return ''; if (bytes < 1024) return bytes + ' B'; if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'; return (bytes / (1024 * 1024)).toFixed(1) + ' MB'; }
 function getTypeFromFile(file) { const mime = file.type || ''; if (mime.startsWith('image/')) return 'image'; if (mime.startsWith('video/')) return 'video'; if (mime.startsWith('audio/')) return 'voice'; return 'document'; }
-function getBestAudioMime() { const list = ['audio/mp4','audio/webm','audio/ogg']; for (const m of list) if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m; return ''; }
-function mimeToExt(mime) { if (!mime) return 'webm'; if (mime.includes('mp4')) return 'm4a'; return 'webm'; }
 
 // Progress
 function showProgress(label, percent = 0) { document.getElementById('topProgressLabel').textContent = label; document.getElementById('topProgressBar').style.width = percent + '%'; document.getElementById('topProgress').classList.remove('hidden'); }
@@ -56,7 +63,7 @@ async function uploadToR2WithProgress(file, opts = {}) {
 }
 
 // ================================================================
-//  Render Bubbles (WhatsApp Style)
+//  Render Bubbles
 // ================================================================
 function renderBubble(m) {
     const isMe = m.sender_phone === riderPhone;
@@ -72,8 +79,7 @@ function renderBubble(m) {
         mediaHtml = `<div class="p-2 text-red-500 text-xs">⚠ Upload failed</div>`;
     } else if (m.type === 'image' && m.file_url) {
         mediaHtml = `<div class="media-container">
-            <img src="${m.file_url}" class="bubble-media" loading="lazy" 
-                 onclick="openFullScreenImage('${m.file_url}')"
+            <img src="${m.file_url}" class="bubble-media" loading="lazy" onclick="openFullScreenImage('${m.file_url}', 'image')"
                  onload="this.parentElement.querySelector('.wa-spinner-overlay').style.display='none'" 
                  onerror="this.parentElement.querySelector('.wa-spinner-overlay').style.display='none';this.style.display='none'">
             <div class="wa-spinner-overlay"><div class="wa-spinner"></div></div>
@@ -90,7 +96,7 @@ function renderBubble(m) {
             <div class="wa-spinner-overlay"><div class="wa-spinner"></div></div>
         </div>`;
     } else if (m.type === 'document' && m.file_url) {
-        mediaHtml = `<a href="${m.file_url}" target="_blank" class="doc-link"><i class="fas fa-file"></i><span>${escapeHtml(m.message || 'Document')}</span></a>`;
+        mediaHtml = `<a href="javascript:void(0)" onclick="shareDirect('${m.file_url}', '${escapeHtml(m.message || 'document')}')" class="doc-link"><i class="fas fa-file"></i><span>${escapeHtml(m.message || 'Document')}</span></a>`;
     }
 
     const showText = m.message && m.type !== 'document' && m.type !== 'voice';
@@ -107,35 +113,299 @@ function renderBubble(m) {
 
 function renderAll(arr) { const box = document.getElementById('chatBox'); box.innerHTML = arr.map(renderBubble).join(''); box.scrollTop = box.scrollHeight; }
 function appendBubble(m) { const box = document.getElementById('chatBox'); box.insertAdjacentHTML('beforeend', renderBubble(m)); box.scrollTop = box.scrollHeight; }
-function updateBubbleProgress(id, pct) { const b = document.querySelector(`[data-mid="${id}"]`); if(!b) return; const bar = b.querySelector('.uploading-bar'); if(bar) bar.style.width = pct + '%'; }
 
-function openFullScreenImage(url) {
-    document.getElementById('fullScreenImage').src = url;
-    document.getElementById('imageViewerModal').classList.remove('hidden');
+// ================================================================
+//  Media Download & Share
+// ================================================================
+async function downloadMedia() {
+    if (!activeMediaUrl) return;
+    try {
+        const response = await fetch(activeMediaUrl);
+        const blob = await response.blob();
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `FasterRider_${Date.now()}.jpg`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        alert('Image Downloaded to Gallery!');
+    } catch (e) { alert('Download failed: ' + e.message); }
 }
 
-// Audio Player Logic
-window.audioPlayers = {};
-function playAudio(btn, url) {
-    if (window.audioPlayers[url]) {
-        const audio = window.audioPlayers[url];
-        if (audio.paused) { audio.play(); btn.innerHTML = '<i class="fas fa-pause"></i>'; }
-        else { audio.pause(); btn.innerHTML = '<i class="fas fa-play"></i>'; }
-        return;
-    }
-    btn.classList.add('loading'); btn.innerHTML = '';
-    const audio = new Audio(url);
-    window.audioPlayers[url] = audio;
-    audio.oncanplaythrough = () => { btn.classList.remove('loading'); btn.innerHTML = '<i class="fas fa-pause"></i>'; audio.play(); };
-    audio.onended = () => { btn.innerHTML = '<i class="fas fa-play"></i>'; };
-    audio.onerror = () => { btn.classList.remove('loading'); btn.innerHTML = '<i class="fas fa-exclamation"></i>'; };
-    const bubble = btn.closest('.voice-bubble');
-    const durSpan = bubble.querySelector('.voice-duration');
-    audio.onloadedmetadata = () => { const m = Math.floor(audio.duration / 60); const s = Math.floor(audio.duration % 60); durSpan.textContent = `${m}:${s.toString().padStart(2, '0')}`; };
+async function shareMedia() {
+    if (!activeMediaUrl) return;
+    try {
+        const response = await fetch(activeMediaUrl);
+        const blob = await response.blob();
+        const file = new File([blob], 'shared_image.jpg', { type: blob.type });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: 'Share Image', text: 'Shared from Faster Rider' });
+        } else {
+            alert('Your browser does not support native sharing.');
+        }
+    } catch (e) { console.log('Share error:', e); }
+}
+
+async function shareDirect(url, filename) {
+    try {
+        const response = await fetch(url);
+        const blob = await response.blob();
+        const file = new File([blob], filename, { type: blob.type });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: 'Share Document' });
+        } else { window.open(url, '_blank'); }
+    } catch (e) { window.open(url, '_blank'); }
 }
 
 // ================================================================
-//  Load & Send
+//  Full Screen Image & History API (Back Button Logic)
+// ================================================================
+function openFullScreenImage(url, type) {
+    activeMediaUrl = url; activeMediaType = type;
+    document.getElementById('fullScreenImage').src = url;
+    document.getElementById('imageViewerModal').classList.remove('hidden');
+    history.pushState({ modal: 'viewer' }, '');
+}
+
+function closeFullScreenImage() {
+    document.getElementById('imageViewerModal').classList.add('hidden');
+    activeMediaUrl = null;
+}
+
+// ================================================================
+//  Image Editor (Dark UI)
+// ================================================================
+function openEditorFromViewer() {
+    if (!activeMediaUrl) return;
+    // Fetch image and convert to File object for editor
+    fetch(activeMediaUrl).then(res => res.blob()).then(blob => {
+        const file = new File([blob], 'edit.jpg', { type: blob.type });
+        document.getElementById('imageViewerModal').classList.add('hidden');
+        openEditorForFile(file);
+        history.pushState({ modal: 'editor' }, '');
+    });
+}
+
+function openEditorForPreview() {
+    if (!previewFile) return;
+    document.getElementById('imagePreviewModal').classList.add('hidden');
+    openEditorForFile(previewFile);
+    history.pushState({ modal: 'editor' }, '');
+}
+
+function openEditorForFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+            const canvas = document.getElementById('editorCanvas');
+            const r = Math.min(window.innerWidth / img.width, (window.innerHeight - 150) / img.height, 1);
+            canvas.width = Math.round(img.width * r); canvas.height = Math.round(img.height * r);
+            const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            
+            editorState = { canvas, ctx, img, file, tool: 'pen', color: '#25d366', lineWidth: 5, drawing: false, startX: 0, startY: 0, history: [ctx.getImageData(0, 0, canvas.width, canvas.height)] };
+            document.getElementById('imageEditor').classList.remove('hidden');
+            
+            // Set UI defaults
+            document.getElementById('colorPicker').value = '#25d366';
+            document.getElementById('brushSize').value = 5;
+            setEditorTool('pen');
+            attachEditorEvents();
+        }; img.src = e.target.result;
+    }; reader.readAsDataURL(file);
+}
+
+function closeEditor() { document.getElementById('imageEditor').classList.add('hidden'); }
+
+function setEditorTool(tool) {
+    editorState.tool = tool;
+    document.getElementById('toolPen').classList.toggle('bg-white/20', tool === 'pen');
+    document.getElementById('toolText').classList.toggle('bg-white/20', tool === 'text');
+}
+
+function saveEditorAndPreview() {
+    editorState.canvas.toBlob(blob => {
+        const file = new File([blob], 'edited.jpg', { type: 'image/jpeg' });
+        document.getElementById('imageEditor').classList.add('hidden');
+        openImagePreview(file);
+    }, 'image/jpeg', 0.9);
+}
+
+function attachEditorEvents() {
+    const canvas = editorState.canvas; 
+    if (canvas._attached) return; canvas._attached = true;
+    
+    document.getElementById('colorPicker').oninput = (e) => editorState.color = e.target.value;
+    document.getElementById('brushSize').oninput = (e) => editorState.lineWidth = parseInt(e.target.value);
+
+    const getPos = e => { const r = canvas.getBoundingClientRect(); const p = e.touches ? e.touches[0] : e.changedTouches ? e.changedTouches[0] : e; return { x: (p.clientX - r.left) * (canvas.width / r.width), y: (p.clientY - r.top) * (canvas.height / r.height) }; };
+    
+    const start = e => { 
+        e.preventDefault(); const pos = getPos(e); 
+        editorState.drawing = true; editorState.startX = pos.x; editorState.startY = pos.y; 
+        editorState.history.push(editorState.ctx.getImageData(0,0,canvas.width,canvas.height)); 
+        if(editorState.history.length>30) editorState.history.shift(); 
+        
+        if(editorState.tool==='text'){ 
+            const t = prompt('Enter text:'); 
+            if(t){ const ctx=editorState.ctx; ctx.font='bold 24px sans-serif'; ctx.fillStyle=editorState.color; ctx.fillText(t,pos.x,pos.y); } 
+            editorState.drawing=false; return; 
+        } 
+        if(editorState.tool==='pen'){ 
+            const ctx=editorState.ctx; ctx.beginPath(); ctx.moveTo(pos.x,pos.y); ctx.strokeStyle=editorState.color; ctx.lineWidth=editorState.lineWidth; ctx.lineCap='round'; ctx.lineJoin='round'; 
+        } 
+    };
+    
+    const move = e => { 
+        if(!editorState.drawing) return; e.preventDefault(); const pos=getPos(e); 
+        if(editorState.tool==='pen'){ editorState.ctx.lineTo(pos.x,pos.y); editorState.ctx.stroke(); } 
+    };
+    
+    const end = () => { editorState.drawing = false; };
+    
+    canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); canvas.addEventListener('mouseup', end); canvas.addEventListener('mouseleave', end);
+    canvas.addEventListener('touchstart', start, {passive:false}); canvas.addEventListener('touchmove', move, {passive:false}); canvas.addEventListener('touchend', end);
+}
+
+function undoDraw() { if(editorState.history.length>1){ editorState.history.pop(); editorState.ctx.putImageData(editorState.history[editorState.history.length-1],0,0); } }
+function clearDraw() { const { ctx, canvas, img } = editorState; ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)]; }
+
+// ================================================================
+//  Image Cropper
+// ================================================================
+function openCropFromViewer() {
+    if (!activeMediaUrl) return;
+    fetch(activeMediaUrl).then(res => res.blob()).then(blob => {
+        const file = new File([blob], 'crop.jpg', { type: blob.type });
+        const reader = new FileReader();
+        reader.onload = e => {
+            document.getElementById('imageViewerModal').classList.add('hidden');
+            const img = document.getElementById('cropImage');
+            img.src = e.target.result;
+            cropState = { img: img, file: file, isDragging: false, startX: 0, startY: 0, rect: { x: 50, y: 50, w: 200, h: 200 } };
+            document.getElementById('cropModal').classList.remove('hidden');
+            
+            setTimeout(() => {
+                const overlay = document.getElementById('cropOverlay');
+                const imgRect = img.getBoundingClientRect();
+                const minSize = Math.min(imgRect.width, imgRect.height) * 0.5;
+                overlay.style.width = minSize + 'px';
+                overlay.style.height = minSize + 'px';
+                overlay.style.left = (imgRect.width - minSize) / 2 + 'px';
+                overlay.style.top = (imgRect.height - minSize) / 2 + 'px';
+                overlay.style.display = 'block';
+                
+                // Center overlay relative to image container
+                const container = img.parentElement.getBoundingClientRect();
+                overlay.style.left = ((container.width - minSize) / 2) + 'px';
+                overlay.style.top = ((container.height - minSize) / 2) + 'px';
+            }, 100);
+            
+            history.pushState({ modal: 'crop' }, '');
+            setupCropDrag();
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+function closeCrop() { document.getElementById('cropModal').classList.add('hidden'); }
+
+function setupCropDrag() {
+    const overlay = document.getElementById('cropOverlay');
+    let startX, startY, startLeft, startTop;
+    
+    const dragStart = (e) => {
+        e.preventDefault();
+        const p = e.touches ? e.touches[0] : e;
+        startX = p.clientX; startY = p.clientY;
+        startLeft = parseInt(overlay.style.left) || 0;
+        startTop = parseInt(overlay.style.top) || 0;
+        document.addEventListener('mousemove', dragMove);
+        document.addEventListener('mouseup', dragEnd);
+        document.addEventListener('touchmove', dragMove, {passive: false});
+        document.addEventListener('touchend', dragEnd);
+    };
+    
+    const dragMove = (e) => {
+        e.preventDefault();
+        const p = e.touches ? e.touches[0] : e;
+        const dx = p.clientX - startX; const dy = p.clientY - startY;
+        
+        const imgRect = document.getElementById('cropImage').getBoundingClientRect();
+        const boxW = overlay.offsetWidth; const boxH = overlay.offsetHeight;
+        
+        let newLeft = startLeft + dx;
+        let newTop = startTop + dy;
+        
+        // Boundaries
+        if (newLeft < 0) newLeft = 0;
+        if (newTop < 0) newTop = 0;
+        if (newLeft + boxW > imgRect.width) newLeft = imgRect.width - boxW;
+        if (newTop + boxH > imgRect.height) newTop = imgRect.height - boxH;
+        
+        overlay.style.left = newLeft + 'px';
+        overlay.style.top = newTop + 'px';
+    };
+    
+    const dragEnd = () => {
+        document.removeEventListener('mousemove', dragMove);
+        document.removeEventListener('mouseup', dragEnd);
+        document.removeEventListener('touchmove', dragMove);
+        document.removeEventListener('touchend', dragEnd);
+    };
+    
+    overlay.addEventListener('mousedown', dragStart);
+    overlay.addEventListener('touchstart', dragStart, {passive: false});
+}
+
+function saveCrop() {
+    const img = document.getElementById('cropImage');
+    const overlay = document.getElementById('cropOverlay');
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    
+    const imgRect = img.getBoundingClientRect();
+    const boxRect = overlay.getBoundingClientRect();
+    
+    // Calculate scale between displayed image and actual image resolution
+    const scaleX = img.naturalWidth / imgRect.width;
+    const scaleY = img.naturalHeight / imgRect.height;
+    
+    const cropX = (boxRect.left - imgRect.left) * scaleX;
+    const cropY = (boxRect.top - imgRect.top) * scaleY;
+    const cropW = boxRect.width * scaleX;
+    const cropH = boxRect.height * scaleY;
+    
+    canvas.width = cropW; canvas.height = cropH;
+    ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+    
+    canvas.toBlob(blob => {
+        const file = new File([blob], 'cropped.jpg', { type: 'image/jpeg' });
+        closeCrop();
+        openImagePreview(file);
+    }, 'image/jpeg', 0.9);
+}
+
+// ================================================================
+//  History API (Back Button Handler)
+// ================================================================
+window.addEventListener('popstate', (e) => {
+    // Modals hierarchy: Editor/Crop -> Viewer -> Preview -> Chat
+    if (!document.getElementById('imageEditor').classList.contains('hidden')) {
+        closeEditor();
+        if (activeMediaUrl) document.getElementById('imageViewerModal').classList.remove('hidden');
+    } else if (!document.getElementById('cropModal').classList.contains('hidden')) {
+        closeCrop();
+        if (activeMediaUrl) document.getElementById('imageViewerModal').classList.remove('hidden');
+    } else if (!document.getElementById('imageViewerModal').classList.contains('hidden')) {
+        closeFullScreenImage();
+    } else if (!document.getElementById('imagePreviewModal').classList.contains('hidden')) {
+        closeImagePreview();
+    }
+});
+
+// ================================================================
+//  Rest of Chat Logic (Upload, Voice, Load, etc.)
 // ================================================================
 let fetching = false;
 async function loadMessages() {
@@ -184,9 +454,6 @@ async function sendUploadedMedia(type, url, messageText = '') {
     } catch (e) { alert('Send failed: ' + e.message); }
 }
 
-// ================================================================
-//  File & Preview
-// ================================================================
 function handleFilePick(input) {
     const files = Array.from(input.files); input.value = '';
     if (!files.length) return;
@@ -201,18 +468,13 @@ function openImagePreview(file) {
     document.getElementById('previewImg').src = URL.createObjectURL(file);
     document.getElementById('captionInput').value = '';
     document.getElementById('imagePreviewModal').classList.remove('hidden');
+    history.pushState({ modal: 'preview' }, '');
 }
 
 function closeImagePreview() {
     document.getElementById('imagePreviewModal').classList.add('hidden');
     if (previewFile) URL.revokeObjectURL(document.getElementById('previewImg').src);
     previewFile = null;
-}
-
-function openEditorForPreview() {
-    if (!previewFile) return;
-    document.getElementById('imagePreviewModal').classList.add('hidden');
-    openEditorForFile(previewFile);
 }
 
 function sendFromPreview() {
@@ -239,9 +501,7 @@ async function uploadAndSend(file, type, caption = '') {
     }
 }
 
-// ================================================================
-//  Voice Recording
-// ================================================================
+// Voice Logic
 async function startVoiceRecord() {
     if (!mediaRecorder || mediaRecorder.state === 'inactive') {
         try {
@@ -249,13 +509,11 @@ async function startVoiceRecord() {
             mediaRecorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
             audioChunks = [];
             mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
-            
             mediaRecorder.start();
             document.getElementById('mainFooter').classList.add('hidden');
             document.getElementById('recordingBar').classList.remove('hidden');
             isPaused = false;
             document.getElementById('pauseBtn').innerHTML = '<i class="fas fa-pause"></i>';
-            
             recordingStart = Date.now();
             const upd = () => {
                 const s = Math.floor((Date.now() - recordingStart) / 1000);
@@ -265,17 +523,12 @@ async function startVoiceRecord() {
         } catch (e) { document.getElementById('chatAlertModal').classList.remove('hidden'); }
     }
 }
-
 function togglePauseRecording() {
     if (!mediaRecorder) return;
     if (isPaused) {
         mediaRecorder.resume();
         recordingStart = Date.now() - (parseInt(document.getElementById('recordingTime').innerText.split(':')[0])*60000 + parseInt(document.getElementById('recordingTime').innerText.split(':')[1])*1000);
-        const upd = () => {
-            const s = Math.floor((Date.now() - recordingStart) / 1000);
-            document.getElementById('recordingTime').innerText = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-        };
-        recordingTimer = setInterval(upd, 500);
+        recordingTimer = setInterval(() => { const s = Math.floor((Date.now() - recordingStart) / 1000); document.getElementById('recordingTime').innerText = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, 500);
         document.getElementById('pauseBtn').innerHTML = '<i class="fas fa-pause"></i>';
     } else {
         mediaRecorder.pause(); clearInterval(recordingTimer);
@@ -283,18 +536,12 @@ function togglePauseRecording() {
     }
     isPaused = !isPaused;
 }
-
 function cancelRecording() {
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-        mediaRecorder.onstop = null;
-        mediaRecorder.stop();
-        mediaRecorder.stream.getTracks().forEach(t => t.stop());
-    }
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') { mediaRecorder.onstop = null; mediaRecorder.stop(); mediaRecorder.stream.getTracks().forEach(t => t.stop()); }
     clearInterval(recordingTimer);
     document.getElementById('recordingBar').classList.add('hidden');
     document.getElementById('mainFooter').classList.remove('hidden');
 }
-
 function stopAndSendRecording() {
     if (!mediaRecorder) return;
     clearInterval(recordingTimer);
@@ -309,9 +556,27 @@ function stopAndSendRecording() {
     mediaRecorder.stop();
 }
 
-// ================================================================
-//  Camera & Image Editor
-// ================================================================
+// Audio Player Logic
+window.audioPlayers = {};
+function playAudio(btn, url) {
+    if (window.audioPlayers[url]) {
+        const audio = window.audioPlayers[url];
+        if (audio.paused) { audio.play(); btn.innerHTML = '<i class="fas fa-pause"></i>'; }
+        else { audio.pause(); btn.innerHTML = '<i class="fas fa-play"></i>'; }
+        return;
+    }
+    btn.classList.add('loading'); btn.innerHTML = '';
+    const audio = new Audio(url);
+    window.audioPlayers[url] = audio;
+    audio.oncanplaythrough = () => { btn.classList.remove('loading'); btn.innerHTML = '<i class="fas fa-pause"></i>'; audio.play(); };
+    audio.onended = () => { btn.innerHTML = '<i class="fas fa-play"></i>'; };
+    audio.onerror = () => { btn.classList.remove('loading'); btn.innerHTML = '<i class="fas fa-exclamation"></i>'; };
+    const bubble = btn.closest('.voice-bubble');
+    const durSpan = bubble.querySelector('.voice-duration');
+    audio.onloadedmetadata = () => { const m = Math.floor(audio.duration / 60); const s = Math.floor(audio.duration % 60); durSpan.textContent = `${m}:${s.toString().padStart(2, '0')}`; };
+}
+
+// Camera
 async function openCamera() {
     document.getElementById('attachMenu').classList.add('hidden');
     try {
@@ -329,63 +594,7 @@ function capturePhoto() {
     c.toBlob(blob => { const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' }); closeCamera(); openImagePreview(file); }, 'image/jpeg', 0.92);
 }
 
-function openEditorForFile(file) {
-    const reader = new FileReader();
-    reader.onload = e => {
-        const img = new Image();
-        img.onload = () => {
-            const canvas = document.getElementById('editorCanvas');
-            const r = Math.min((window.innerWidth * 0.92) / img.width, (window.innerHeight * 0.58) / img.height, 1);
-            canvas.width = Math.round(img.width * r); canvas.height = Math.round(img.height * r);
-            const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            editorState = { canvas, ctx, img, file, tool: 'pen', color: '#ef4444', lineWidth: 4, drawing: false, startX: 0, startY: 0, history: [ctx.getImageData(0, 0, canvas.width, canvas.height)] };
-            document.getElementById('imageEditor').classList.remove('hidden'); attachEditorEvents();
-        }; img.src = e.target.result;
-    }; reader.readAsDataURL(file);
-}
-
-function saveEditorAndPreview() {
-    editorState.canvas.toBlob(blob => {
-        const file = new File([blob], 'edited.jpg', { type: 'image/jpeg' });
-        document.getElementById('imageEditor').classList.add('hidden');
-        openImagePreview(file);
-    }, 'image/jpeg', 0.9);
-}
-
-function closeEditor() { document.getElementById('imageEditor').classList.add('hidden'); }
-
-function attachEditorEvents() {
-    const canvas = editorState.canvas; if (canvas._attached) return; canvas._attached = true;
-    const getPos = e => { const r = canvas.getBoundingClientRect(); const p = e.touches ? e.touches[0] : e.changedTouches ? e.changedTouches[0] : e; return { x: p.clientX - r.left, y: p.clientY - r.top }; };
-    const start = e => { e.preventDefault(); const pos = getPos(e); editorState.drawing = true; editorState.startX = pos.x; editorState.startY = pos.y; editorState.history.push(editorState.ctx.getImageData(0,0,canvas.width,canvas.height)); if(editorState.history.length>30) editorState.history.shift(); if(editorState.tool==='text'){ const t = prompt('Enter text:'); if(t){ const ctx=editorState.ctx; ctx.font='bold 22px sans-serif'; ctx.fillStyle=editorState.color; ctx.strokeStyle='rgba(0,0,0,0.6)'; ctx.lineWidth=3; ctx.strokeText(t,pos.x,pos.y); ctx.fillText(t,pos.x,pos.y); } editorState.drawing=false; return; } if(editorState.tool==='pen'){ const ctx=editorState.ctx; ctx.beginPath(); ctx.moveTo(pos.x,pos.y); ctx.strokeStyle=editorState.color; ctx.lineWidth=editorState.lineWidth; ctx.lineCap='round'; ctx.lineJoin='round'; } };
-    const move = e => { if(!editorState.drawing) return; e.preventDefault(); const pos=getPos(e); if(editorState.tool==='pen'){ editorState.ctx.lineTo(pos.x,pos.y); editorState.ctx.stroke(); } else { const snap = editorState.history[editorState.history.length-1]; editorState.ctx.putImageData(snap,0,0); drawShape(pos); } };
-    const end = () => { editorState.drawing = false; };
-    canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); canvas.addEventListener('mouseup', end); canvas.addEventListener('mouseleave', end);
-    canvas.addEventListener('touchstart', start, {passive:false}); canvas.addEventListener('touchmove', move, {passive:false}); canvas.addEventListener('touchend', end);
-}
-
-function drawShape(pos) {
-    const { ctx, tool, color, lineWidth, startX: sx, startY: sy } = editorState;
-    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lineWidth; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    if (tool === 'arrow') {
-        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(pos.x, pos.y); ctx.stroke();
-        const ang = Math.atan2(pos.y - sy, pos.x - sx); const hl = 16;
-        ctx.beginPath(); ctx.moveTo(pos.x, pos.y); ctx.lineTo(pos.x - hl * Math.cos(ang - Math.PI / 6), pos.y - hl * Math.sin(ang - Math.PI / 6)); ctx.moveTo(pos.x, pos.y); ctx.lineTo(pos.x - hl * Math.cos(ang + Math.PI / 6), pos.y - hl * Math.sin(ang + Math.PI / 6)); ctx.stroke();
-    } else if (tool === 'rect') { ctx.strokeRect(sx, sy, pos.x - sx, pos.y - sy); }
-    else if (tool === 'circle') { const cx = (sx + pos.x) / 2, cy = (sy + pos.y) / 2; const rx = Math.abs(pos.x - sx) / 2, ry = Math.abs(pos.y - sy) / 2; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); }
-}
-
-function undoDraw() { if(editorState.history.length>1){ editorState.history.pop(); editorState.ctx.putImageData(editorState.history[editorState.history.length-1],0,0); } }
-function clearDraw() { const { ctx, canvas, img } = editorState; ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)]; }
-
-document.addEventListener('click', e => {
-    if (e.target.closest('[data-tool]')) { document.querySelectorAll('[data-tool]').forEach(b => b.classList.remove('active')); e.target.closest('[data-tool]').classList.add('active'); editorState.tool = e.target.closest('[data-tool]').dataset.tool; }
-    if (e.target.closest('[data-color]')) { document.querySelectorAll('[data-color]').forEach(b => b.classList.remove('active')); e.target.closest('[data-color]').classList.add('active'); editorState.color = e.target.closest('[data-color]').dataset.color; }
-});
-
-// ================================================================
-//  Actions (Edit/Delete/Select)
-// ================================================================
+// Selection / Delete / Edit Message
 function showMsgActions(id, canEdit) { pendingMsgId = id; document.getElementById('actEdit').style.display = canEdit ? 'flex' : 'none'; document.getElementById('msgActionSheet').classList.remove('hidden'); }
 function closeActionSheet() { document.getElementById('msgActionSheet').classList.add('hidden'); pendingMsgId = null; }
 function editMessage() {
@@ -413,7 +622,6 @@ document.getElementById('chatBox').addEventListener('click', e => {
     const bubble = e.target.closest('[data-mid]'); if (!bubble) return;
     if (selectionMode) { const id = bubble.dataset.mid; if (selectedIds.has(id)) { selectedIds.delete(id); bubble.classList.remove('selected'); } else { selectedIds.add(id); bubble.classList.add('selected'); } updateSelectionUI(); }
 });
-
 let pressTimer = null;
 function startPress(e) { const bubble = e.target.closest('[data-mid]'); if (!bubble || selectionMode) return; pressTimer = setTimeout(() => { const id = bubble.dataset.mid; const msg = readCache().find(m => m.id === id); if(msg) showMsgActions(id, msg.sender_phone === riderPhone && msg.type === 'text'); }, 550); }
 document.getElementById('chatBox').addEventListener('touchstart', startPress);
@@ -442,4 +650,3 @@ if (window.visualViewport) {
 
 async function getOrderInfo() { const { data } = await _supabase.from('orders').select('customer_name').eq('id', orderId).single(); if (data) document.getElementById('headerTitle').innerText = data.customer_name; }
 getOrderInfo(); loadMessages();
-// ==== AAKHRI LINE ====
