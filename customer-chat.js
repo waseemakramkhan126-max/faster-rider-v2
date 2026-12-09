@@ -23,15 +23,13 @@ let confirmCb = null;
 let cameraStream = null;
 let cameraFacing = 'environment';
 
-// Memory for failed uploads (To allow retry)
 let pendingUploads = {}; 
-
-// Active Media State
 let activeMediaUrl = null;
 let activeMediaType = null;
 
-// Editor State
+// Editor & Crop State
 let editorState = { canvas: null, ctx: null, img: null, file: null, tool: 'pen', color: '#25d366', lineWidth: 5, drawing: false, startX: 0, startY: 0, history: [] };
+let cropState = { img: null, file: null, isDragging: false, startX: 0, startY: 0 };
 
 // Cache
 const CACHE_KEY = 'chat_cache_' + orderId;
@@ -50,7 +48,7 @@ function showProgress(label, percent = 0) { document.getElementById('topProgress
 function updateProgress(percent, label) { if (label) document.getElementById('topProgressLabel').textContent = label; document.getElementById('topProgressBar').style.width = Math.min(100, percent) + '%'; }
 function hideProgress() { document.getElementById('topProgress').classList.add('hidden'); }
 
-// Upload Wrapper with Native Timeout
+// Upload Wrapper
 async function uploadToR2WithProgress(file, opts = {}) {
     const onProgress = opts.onProgress || (() => {});
     const estMs = Math.max(2000, (file.size / (1024 * 1024)) * 500);
@@ -63,7 +61,7 @@ async function uploadToR2WithProgress(file, opts = {}) {
 }
 
 // ================================================================
-//  Render Bubbles (WhatsApp Style Ticks & Retry)
+//  Render Bubbles (WhatsApp Style)
 // ================================================================
 function renderBubble(m) {
     const isMe = m.sender_phone === riderPhone;
@@ -71,12 +69,10 @@ function renderBubble(m) {
     const sel = selectedIds.has(m.id) ? ' selected' : '';
     const uploading = m.status === 'uploading';
     const failed = m.status === 'failed';
-    const isSent = m.status === 'sent' || m.status === 'seen';
 
-    // WhatsApp Ticks Logic
     let metaHtml = '';
     if (uploading) {
-        metaHtml = `<i class="fas fa-clock text-gray-400"></i>`; // Clock = Pending/Uploading
+        metaHtml = `<i class="fas fa-clock text-gray-400"></i>`;
     } else if (failed) {
         metaHtml = `<i class="fas fa-exclamation-circle text-red-500"></i>`;
     } else {
@@ -84,40 +80,51 @@ function renderBubble(m) {
     }
 
     let mediaHtml = '';
-    if (uploading) {
-        mediaHtml = `<div class="media-container" style="min-height:150px; background:#e5e5e5;">
-            <div class="wa-spinner"></div>
-            <div style="position:absolute; bottom:8px; right:8px; background:rgba(0,0,0,0.6); color:white; padding:2px 6px; border-radius:10px; font-size:10px; z-index:11;">
-                <i class="fas fa-arrow-up"></i> Uploading...
-            </div>
-        </div>`;
-    } else if (failed) {
+
+    if (m.type === 'voice') {
+        if (uploading) {
+            mediaHtml = `<div class="voice-bubble">
+                <button class="voice-play-btn">
+                    <div class="wa-spinner" style="width:16px;height:16px;border-width:2px;border-top-color:transparent;border-color:#128c7e;"></div>
+                </button>
+                <div class="voice-waveform"></div>
+                <span class="voice-duration">0:00</span>
+            </div>`;
+        } else if (m.file_url) {
+            mediaHtml = `<div class="voice-bubble">
+                <button class="voice-play-btn" onclick="playAudio(this, '${m.file_url}')"><i class="fas fa-play"></i></button>
+                <div class="voice-waveform"></div>
+                <span class="voice-duration">0:00</span>
+            </div>`;
+        }
+    } 
+    else if (uploading) {
+        mediaHtml = `<div class="media-container"><div class="wa-spinner"></div></div>`;
+    } 
+    else if (failed) {
         mediaHtml = `<div class="p-3 text-red-500 text-xs text-center border border-red-200 rounded-lg bg-red-50 cursor-pointer" onclick="retryUpload('${m.id}')">
             <i class="fas fa-exclamation-triangle mb-1 text-lg"></i><br>Upload failed. <b>Tap to retry</b>.
         </div>`;
-    } else if (m.type === 'image' && m.file_url) {
+    } 
+    else if (m.type === 'image' && m.file_url) {
         mediaHtml = `<div class="media-container">
             <img src="${m.file_url}" class="bubble-media" loading="lazy" onclick="openFullScreenImage('${m.file_url}', 'image')"
                  onload="this.parentElement.querySelector('.wa-spinner-overlay')?.remove()" 
                  onerror="this.parentElement.innerHTML='<div class=\\'p-2 text-center text-xs text-gray-500\\'>Image not loaded. Tap to retry.</div>'; this.parentElement.onclick=()=>{this.src=m.file_url}">
             <div class="wa-spinner-overlay"><div class="wa-spinner"></div></div>
         </div>`;
-    } else if (m.type === 'voice' && m.file_url) {
-        mediaHtml = `<div class="voice-bubble">
-            <button class="voice-play-btn" onclick="playAudio(this, '${m.file_url}')"><i class="fas fa-play"></i></button>
-            <div class="voice-waveform"></div>
-            <span class="voice-duration">0:00</span>
-        </div>`;
-    } else if (m.type === 'video' && m.file_url) {
+    } 
+    else if (m.type === 'video' && m.file_url) {
         mediaHtml = `<div class="media-container">
             <video controls preload="metadata" src="${m.file_url}" class="bubble-media" onloadeddata="this.parentElement.querySelector('.wa-spinner-overlay')?.remove()"></video>
             <div class="wa-spinner-overlay"><div class="wa-spinner"></div></div>
         </div>`;
-    } else if (m.type === 'document' && m.file_url) {
+    } 
+    else if (m.type === 'document' && m.file_url) {
         mediaHtml = `<a href="javascript:void(0)" onclick="shareDirect('${m.file_url}', '${escapeHtml(m.message || 'document')}')" class="doc-link"><i class="fas fa-file"></i><span>${escapeHtml(m.message || 'Document')}</span></a>`;
     }
 
-    const showText = m.message && m.type !== 'document' && m.type !== 'voice';
+    const showText = m.message && m.type !== 'document' && m.type !== 'voice' && !uploading;
     const checkbox = selectionMode ? '<div class="select-checkbox"></div>' : '';
 
     return `
@@ -144,9 +151,8 @@ function retryUpload(tempId) {
 
 async function uploadAndSend(file, type, caption = '', existingId = null) {
     const tempId = existingId || 'tmp_' + Date.now();
-    pendingUploads[tempId] = { file, type, caption }; // Save for retry
+    pendingUploads[tempId] = { file, type, caption }; 
     
-    // Add to UI
     appendBubble({ id: tempId, sender_phone: riderPhone, message: caption, type, file_url: null, status: 'uploading', created_at: new Date().toISOString() });
     showProgress(`Uploading...`, 0);
     
@@ -161,9 +167,7 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
         } catch (e) {
             console.warn('Upload attempt failed, retries left:', retries - 1);
             retries--;
-            if (retries > 0) {
-                await new Promise(r => setTimeout(r, 2000)); // Wait 2s before retry
-            }
+            if (retries > 0) await new Promise(r => setTimeout(r, 2000));
         }
     }
 
@@ -173,24 +177,20 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
         delete pendingUploads[tempId];
         await sendUploadedMedia(type, url, caption);
     } else {
-        // ALL RETRIES FAILED
         hideProgress();
         const b = document.querySelector(`[data-mid="${tempId}"]`);
-        if (b) {
-            b.outerHTML = renderBubble({ id: tempId, sender_phone: riderPhone, message: caption, type, file_url: null, status: 'failed', created_at: new Date().toISOString() });
-        }
+        if (b) b.outerHTML = renderBubble({ id: tempId, sender_phone: riderPhone, message: caption, type, file_url: null, status: 'failed', created_at: new Date().toISOString() });
     }
 }
 
 // ================================================================
-//  Rest of Chat Logic
+//  Load & Send Text
 // ================================================================
 async function loadMessages() {
     if (!orderId) return;
     let cache = readCache();
     if (cache.length) renderAll(cache);
     
-    // Fetch new
     try {
         let q = _supabase.from('order_chats').select('*').eq('order_id', orderId).order('created_at', { ascending: true });
         const since = lastTs(cache);
@@ -236,7 +236,9 @@ async function sendUploadedMedia(type, url, messageText = '') {
     } catch (e) { alert('Send failed: ' + e.message); }
 }
 
-// Files, Preview, Editor (Same as before)
+// ================================================================
+//  FILES, PREVIEW & EDITOR
+// ================================================================
 function handleFilePick(input) {
     const files = Array.from(input.files); input.value = '';
     if (!files.length) return;
@@ -245,6 +247,7 @@ function handleFilePick(input) {
     if (type === 'image') { openImagePreview(file); }
     else { uploadAndSend(file, type); }
 }
+
 function openImagePreview(file) {
     previewFile = file;
     document.getElementById('previewImg').src = URL.createObjectURL(file);
@@ -252,11 +255,13 @@ function openImagePreview(file) {
     document.getElementById('imagePreviewModal').classList.remove('hidden');
     history.pushState({ modal: 'preview' }, '');
 }
+
 function closeImagePreview() {
     document.getElementById('imagePreviewModal').classList.add('hidden');
     if (previewFile) URL.revokeObjectURL(document.getElementById('previewImg').src);
     previewFile = null;
 }
+
 function sendFromPreview() {
     const caption = document.getElementById('captionInput').value.trim();
     const file = previewFile;
@@ -264,13 +269,211 @@ function sendFromPreview() {
     uploadAndSend(file, 'image', caption);
 }
 
-// History Back Button Logic
+function openEditorFromViewer() {
+    if (!activeMediaUrl) return;
+    fetch(activeMediaUrl).then(res => res.blob()).then(blob => {
+        const file = new File([blob], 'edit.jpg', { type: blob.type });
+        document.getElementById('imageViewerModal').classList.add('hidden');
+        openEditorForFile(file);
+        history.pushState({ modal: 'editor' }, '');
+    });
+}
+
+function openEditorForPreview() {
+    if (!previewFile) return;
+    document.getElementById('imagePreviewModal').classList.add('hidden');
+    openEditorForFile(previewFile);
+    history.pushState({ modal: 'editor' }, '');
+}
+
+function openEditorForFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+            const canvas = document.getElementById('editorCanvas');
+            const r = Math.min(window.innerWidth / img.width, (window.innerHeight - 150) / img.height, 1);
+            canvas.width = Math.round(img.width * r); canvas.height = Math.round(img.height * r);
+            const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            
+            editorState = { canvas, ctx, img, file, tool: 'pen', color: '#25d366', lineWidth: 5, drawing: false, startX: 0, startY: 0, history: [ctx.getImageData(0, 0, canvas.width, canvas.height)] };
+            document.getElementById('imageEditor').classList.remove('hidden');
+            document.getElementById('colorPicker').value = '#25d366';
+            document.getElementById('brushSize').value = 5;
+            setEditorTool('pen');
+            attachEditorEvents();
+        }; img.src = e.target.result;
+    }; reader.readAsDataURL(file);
+}
+
+function setEditorTool(tool) {
+    editorState.tool = tool;
+    document.getElementById('toolPen').classList.toggle('bg-white/20', tool === 'pen');
+    document.getElementById('toolText').classList.toggle('bg-white/20', tool === 'text');
+}
+
+function closeEditor() { document.getElementById('imageEditor').classList.add('hidden'); }
+
+function saveEditorAndPreview() {
+    editorState.canvas.toBlob(blob => {
+        const file = new File([blob], 'edited.jpg', { type: 'image/jpeg' });
+        document.getElementById('imageEditor').classList.add('hidden');
+        openImagePreview(file);
+    }, 'image/jpeg', 0.9);
+}
+
+function attachEditorEvents() {
+    const canvas = editorState.canvas; 
+    if (canvas._attached) return; canvas._attached = true;
+    
+    document.getElementById('colorPicker').oninput = (e) => editorState.color = e.target.value;
+    document.getElementById('brushSize').oninput = (e) => editorState.lineWidth = parseInt(e.target.value);
+
+    const getPos = e => { const r = canvas.getBoundingClientRect(); const p = e.touches ? e.touches[0] : e.changedTouches ? e.changedTouches[0] : e; return { x: (p.clientX - r.left) * (canvas.width / r.width), y: (p.clientY - r.top) * (canvas.height / r.height) }; };
+    
+    const start = e => { 
+        e.preventDefault(); const pos = getPos(e); 
+        editorState.drawing = true; editorState.startX = pos.x; editorState.startY = pos.y; 
+        editorState.history.push(editorState.ctx.getImageData(0,0,canvas.width,canvas.height)); 
+        if(editorState.history.length>30) editorState.history.shift(); 
+        
+        if(editorState.tool==='text'){ 
+            const t = prompt('Enter text:'); 
+            if(t){ const ctx=editorState.ctx; ctx.font='bold 24px sans-serif'; ctx.fillStyle=editorState.color; ctx.fillText(t,pos.x,pos.y); } 
+            editorState.drawing=false; return; 
+        } 
+        if(editorState.tool==='pen'){ 
+            const ctx=editorState.ctx; ctx.beginPath(); ctx.moveTo(pos.x,pos.y); ctx.strokeStyle=editorState.color; ctx.lineWidth=editorState.lineWidth; ctx.lineCap='round'; ctx.lineJoin='round'; 
+        } 
+    };
+    
+    const move = e => { 
+        if(!editorState.drawing) return; e.preventDefault(); const pos=getPos(e); 
+        if(editorState.tool==='pen'){ editorState.ctx.lineTo(pos.x,pos.y); editorState.ctx.stroke(); } 
+    };
+    
+    const end = () => { editorState.drawing = false; };
+    
+    canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); canvas.addEventListener('mouseup', end); canvas.addEventListener('mouseleave', end);
+    canvas.addEventListener('touchstart', start, {passive:false}); canvas.addEventListener('touchmove', move, {passive:false}); canvas.addEventListener('touchend', end);
+}
+
+function undoDraw() { if(editorState.history.length>1){ editorState.history.pop(); editorState.ctx.putImageData(editorState.history[editorState.history.length-1],0,0); } }
+function clearDraw() { const { ctx, canvas, img } = editorState; ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)]; }
+
+// ================================================================
+//  CROP LOGIC
+// ================================================================
+function openCropFromViewer() {
+    if (!activeMediaUrl) return;
+    fetch(activeMediaUrl).then(res => res.blob()).then(blob => {
+        const file = new File([blob], 'crop.jpg', { type: blob.type });
+        const reader = new FileReader();
+        reader.onload = e => {
+            document.getElementById('imageViewerModal').classList.add('hidden');
+            const img = document.getElementById('cropImage');
+            img.src = e.target.result;
+            document.getElementById('cropModal').classList.remove('hidden');
+            
+            setTimeout(() => {
+                const overlay = document.getElementById('cropOverlay');
+                const imgRect = img.getBoundingClientRect();
+                const minSize = Math.min(imgRect.width, imgRect.height) * 0.5;
+                overlay.style.width = minSize + 'px'; overlay.style.height = minSize + 'px';
+                overlay.style.left = ((imgRect.width - minSize) / 2) + 'px';
+                overlay.style.top = ((imgRect.height - minSize) / 2) + 'px';
+                overlay.style.display = 'block';
+            }, 100);
+            history.pushState({ modal: 'crop' }, '');
+            setupCropDrag();
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+function closeCrop() { document.getElementById('cropModal').classList.add('hidden'); }
+
+function setupCropDrag() {
+    const overlay = document.getElementById('cropOverlay');
+    let startX, startY, startLeft, startTop;
+    
+    const dragStart = (e) => {
+        e.preventDefault();
+        const p = e.touches ? e.touches[0] : e;
+        startX = p.clientX; startY = p.clientY;
+        startLeft = parseInt(overlay.style.left) || 0;
+        startTop = parseInt(overlay.style.top) || 0;
+        document.addEventListener('mousemove', dragMove);
+        document.addEventListener('mouseup', dragEnd);
+        document.addEventListener('touchmove', dragMove, {passive: false});
+        document.addEventListener('touchend', dragEnd);
+    };
+    
+    const dragMove = (e) => {
+        e.preventDefault();
+        const p = e.touches ? e.touches[0] : e;
+        const dx = p.clientX - startX; const dy = p.clientY - startY;
+        const imgRect = document.getElementById('cropImage').getBoundingClientRect();
+        const boxW = overlay.offsetWidth; const boxH = overlay.offsetHeight;
+        
+        let newLeft = startLeft + dx; let newTop = startTop + dy;
+        
+        if (newLeft < 0) newLeft = 0;
+        if (newTop < 0) newTop = 0;
+        if (newLeft + boxW > imgRect.width) newLeft = imgRect.width - boxW;
+        if (newTop + boxH > imgRect.height) newTop = imgRect.height - boxH;
+        
+        overlay.style.left = newLeft + 'px';
+        overlay.style.top = newTop + 'px';
+    };
+    
+    const dragEnd = () => {
+        document.removeEventListener('mousemove', dragMove);
+        document.removeEventListener('mouseup', dragEnd);
+        document.removeEventListener('touchmove', dragMove);
+        document.removeEventListener('touchend', dragEnd);
+    };
+    
+    overlay.onmousedown = dragStart;
+    overlay.ontouchstart = dragStart;
+}
+
+function saveCrop() {
+    const img = document.getElementById('cropImage');
+    const overlay = document.getElementById('cropOverlay');
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    
+    const imgRect = img.getBoundingClientRect();
+    const boxRect = overlay.getBoundingClientRect();
+    
+    const scaleX = img.naturalWidth / imgRect.width;
+    const scaleY = img.naturalHeight / imgRect.height;
+    
+    const cropX = (boxRect.left - imgRect.left) * scaleX;
+    const cropY = (boxRect.top - imgRect.top) * scaleY;
+    const cropW = boxRect.width * scaleX;
+    const cropH = boxRect.height * scaleY;
+    
+    canvas.width = cropW; canvas.height = cropH;
+    ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+    
+    canvas.toBlob(blob => {
+        const file = new File([blob], 'cropped.jpg', { type: 'image/jpeg' });
+        closeCrop();
+        openImagePreview(file);
+    }, 'image/jpeg', 0.9);
+}
+
+// ================================================================
+//  History Back Button Logic
+// ================================================================
 window.addEventListener('popstate', (e) => {
     if (!document.getElementById('imageEditor').classList.contains('hidden')) {
-        document.getElementById('imageEditor').classList.add('hidden');
+        closeEditor();
         if (activeMediaUrl) document.getElementById('imageViewerModal').classList.remove('hidden');
     } else if (!document.getElementById('cropModal').classList.contains('hidden')) {
-        document.getElementById('cropModal').classList.add('hidden');
+        closeCrop();
         if (activeMediaUrl) document.getElementById('imageViewerModal').classList.remove('hidden');
     } else if (!document.getElementById('imageViewerModal').classList.contains('hidden')) {
         document.getElementById('imageViewerModal').classList.add('hidden');
@@ -286,6 +489,7 @@ function openFullScreenImage(url, type) {
     document.getElementById('imageViewerModal').classList.remove('hidden');
     history.pushState({ modal: 'viewer' }, '');
 }
+
 async function downloadMedia() {
     if (!activeMediaUrl) return;
     try { const r = await fetch(activeMediaUrl); const b = await r.blob(); const l = document.createElement('a'); l.href = URL.createObjectURL(b); l.download = `FR_${Date.now()}.jpg`; l.click(); }
@@ -300,13 +504,9 @@ async function shareDirect(url, filename) {
     try { const r = await fetch(url); const b = await r.blob(); const f = new File([b], filename, { type: b.type }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); } else { window.open(url, '_blank'); } } catch(e) { window.open(url, '_blank'); }
 }
 
-// Editor & Crop placeholders (assume functions from previous code are intact, I am keeping this response concise)
-function openEditorFromViewer() { /* same as before */ }
-function openCropFromViewer() { /* same as before */ }
-function closeEditor() { document.getElementById('imageEditor').classList.add('hidden'); }
-function closeCrop() { document.getElementById('cropModal').classList.add('hidden'); }
-
-// Voice Recording
+// ================================================================
+//  Voice Recording & Audio Player
+// ================================================================
 async function startVoiceRecord() {
     if (!mediaRecorder || mediaRecorder.state === 'inactive') {
         try {
@@ -352,7 +552,6 @@ function stopAndSendRecording() {
     mediaRecorder.stop();
 }
 
-// Audio Player
 window.audioPlayers = {};
 function playAudio(btn, url) {
     if (window.audioPlayers[url]) {
@@ -361,16 +560,49 @@ function playAudio(btn, url) {
         else { audio.pause(); btn.innerHTML = '<i class="fas fa-play"></i>'; }
         return;
     }
-    btn.classList.add('loading'); btn.innerHTML = '';
+    
+    btn.classList.add('loading'); 
+    btn.innerHTML = '';
+    
     const audio = new Audio(url);
     window.audioPlayers[url] = audio;
-    audio.oncanplaythrough = () => { btn.classList.remove('loading'); btn.innerHTML = '<i class="fas fa-pause"></i>'; audio.play(); };
+    
+    audio.oncanplaythrough = () => { 
+        btn.classList.remove('loading'); 
+        btn.innerHTML = '<i class="fas fa-pause"></i>'; 
+        audio.play(); 
+    };
     audio.onended = () => { btn.innerHTML = '<i class="fas fa-play"></i>'; };
     audio.onerror = () => { btn.classList.remove('loading'); btn.innerHTML = '<i class="fas fa-exclamation"></i>'; };
-    audio.onloadedmetadata = () => { const b = btn.closest('.voice-bubble'); const d = b.querySelector('.voice-duration'); const m = Math.floor(audio.duration / 60); const s = Math.floor(audio.duration % 60); d.textContent = `${m}:${s.toString().padStart(2, '0')}`; };
+    
+    const bubble = btn.closest('.voice-bubble');
+    const durSpan = bubble.querySelector('.voice-duration');
+
+    const updateDuration = () => {
+        let dur = audio.duration;
+        if (!isFinite(dur) || isNaN(dur)) dur = 0;
+        const m = Math.floor(dur / 60);
+        const s = Math.floor(dur % 60);
+        durSpan.textContent = `${m}:${s.toString().padStart(2, '0')}`;
+    };
+
+    audio.onloadedmetadata = () => {
+        if (audio.duration === Infinity || isNaN(audio.duration)) {
+            audio.currentTime = 1e101;
+            audio.ontimeupdate = () => {
+                audio.ontimeupdate = null;
+                audio.currentTime = 0;
+                updateDuration();
+            };
+        } else {
+            updateDuration();
+        }
+    };
 }
 
-// Camera
+// ================================================================
+//  Camera & Delete / Edit / Select
+// ================================================================
 async function openCamera() {
     document.getElementById('attachMenu').classList.add('hidden');
     try { if (cameraStream) cameraStream.getTracks().forEach(t => t.stop()); cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: cameraFacing }, audio: false }); document.getElementById('cameraVideo').srcObject = cameraStream; document.getElementById('cameraModal').classList.remove('hidden'); }
@@ -384,7 +616,6 @@ function capturePhoto() {
     c.toBlob(blob => { const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' }); closeCamera(); openImagePreview(file); }, 'image/jpeg', 0.92);
 }
 
-// Delete / Edit / Select
 function showMsgActions(id, canEdit) { pendingMsgId = id; document.getElementById('actEdit').style.display = canEdit ? 'flex' : 'none'; document.getElementById('msgActionSheet').classList.remove('hidden'); }
 function closeActionSheet() { document.getElementById('msgActionSheet').classList.add('hidden'); pendingMsgId = null; }
 function editMessage() {
@@ -407,7 +638,7 @@ function showConfirm(t, x, cb) { document.getElementById('confirmTitle').textCon
 function closeConfirm() { document.getElementById('confirmModal').classList.add('hidden'); confirmCb = null; }
 document.getElementById('confirmOkBtn').onclick = () => { document.getElementById('confirmModal').classList.add('hidden'); if(confirmCb) confirmCb(); };
 
-// Chat Box Events (Including Long press for Temp messages)
+// Chat Box Events
 document.getElementById('chatBox').addEventListener('click', e => {
     const bubble = e.target.closest('[data-mid]'); if (!bubble) return;
     if (selectionMode) { const id = bubble.dataset.mid; if (selectedIds.has(id)) { selectedIds.delete(id); bubble.classList.remove('selected'); } else { selectedIds.add(id); bubble.classList.add('selected'); } updateSelectionUI(); }
@@ -419,16 +650,8 @@ function startPress(e) {
     pressTimer = setTimeout(() => { 
         const id = bubble.dataset.mid; 
         const msg = readCache().find(m => m.id === id); 
-        
-        if (msg) {
-            showMsgActions(id, msg.sender_phone === riderPhone && msg.type === 'text'); 
-        } else {
-            // TEMP message handling (Delete failed/uploading)
-            if (confirm('Delete this message?')) {
-                bubble.remove();
-                delete pendingUploads[id];
-            }
-        }
+        if (msg) { showMsgActions(id, msg.sender_phone === riderPhone && msg.type === 'text'); } 
+        else { if (confirm('Delete this message?')) { bubble.remove(); delete pendingUploads[id]; } }
     }, 550); 
 }
 document.getElementById('chatBox').addEventListener('touchstart', startPress);
@@ -436,13 +659,9 @@ document.getElementById('chatBox').addEventListener('touchend', () => clearTimeo
 document.getElementById('chatBox').addEventListener('touchmove', () => clearTimeout(pressTimer));
 document.getElementById('chatBox').addEventListener('contextmenu', e => {
     const bubble = e.target.closest('[data-mid]'); if (!bubble || selectionMode) return; e.preventDefault();
-    const id = bubble.dataset.mid; 
-    const msg = readCache().find(m => m.id === id); 
-    if(msg) {
-        showMsgActions(id, msg.sender_phone === riderPhone && msg.type === 'text');
-    } else {
-        if (confirm('Delete this message?')) { bubble.remove(); delete pendingUploads[id]; }
-    }
+    const id = bubble.dataset.mid; const msg = readCache().find(m => m.id === id); 
+    if(msg) { showMsgActions(id, msg.sender_phone === riderPhone && msg.type === 'text'); } 
+    else { if (confirm('Delete this message?')) { bubble.remove(); delete pendingUploads[id]; } }
 });
 
 // Realtime
