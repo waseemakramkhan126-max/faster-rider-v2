@@ -111,7 +111,7 @@
         </div>
     </div>
 
-    <!-- Image Editor Modal (WITH CROP) -->
+                <!-- Image Editor Modal (WITH CROP) -->
     <div id="imageEditor" class="modal-overlay hidden bg-[#111] flex flex-col" style="z-index: 1020;">
         <div class="w-full p-4 flex justify-between items-center text-white">
             <button onclick="closeEditor()" class="text-md px-4 py-2 rounded-full bg-white/10">Cancel</button>
@@ -119,13 +119,20 @@
         </div>
         <div class="flex-1 flex items-center justify-center overflow-hidden p-2 relative" id="editorContainer">
             <canvas id="editorCanvas" class="max-w-full max-h-full object-contain"></canvas>
-            <!-- Crop Overlay inside Editor -->
-            <div id="editorCropOverlay" class="absolute border-2 border-white pointer-events-none hidden" style="box-shadow: 0 0 0 9999px rgba(0,0,0,0.6);">
+            <!-- Crop Overlay inside Editor WITH HANDLES -->
+            <div id="editorCropOverlay" class="absolute border-2 border-white hidden" style="box-shadow: 0 0 0 9999px rgba(0,0,0,0.6); z-index: 10; touch-action: none;">
                 <div class="crop-grid-line h-line-1"></div>
                 <div class="crop-grid-line h-line-2"></div>
                 <div class="crop-grid-line v-line-1"></div>
                 <div class="crop-grid-line v-line-2"></div>
+                
+                <!-- Drag Handles -->
+                <div class="crop-handle top-left" data-handle="tl"></div>
+                <div class="crop-handle top-right" data-handle="tr"></div>
+                <div class="crop-handle bottom-left" data-handle="bl"></div>
+                <div class="crop-handle bottom-right" data-handle="br"></div>
             </div>
+
             <div class="absolute right-2 top-10 bottom-10 w-10 flex flex-col items-center justify-center gap-2">
                 <input type="color" id="colorPicker" value="#25d366" class="w-8 h-8 rounded-full overflow-hidden border-0 p-0 cursor-pointer">
                 <input type="range" id="brushSize" min="2" max="20" value="5" class="h-32 -rotate-90 w-8 accent-[#00a884]">
