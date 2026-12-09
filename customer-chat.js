@@ -36,7 +36,7 @@ let editorState = {
 };
 
 // ================================================================
-//  📁 IndexedDB (Local File Cache - Saves Data like WhatsApp)
+//  📁 IndexedDB (Local File Cache - Saves Data)
 // ================================================================
 const DB_NAME = 'FasterRiderMedia';
 const DB_STORE = 'files';
@@ -80,9 +80,7 @@ async function getBlobFromDB(url) {
     } catch (e) { return null; }
 }
 
-// ================================================================
-//  Cache & LocalStorage
-// ================================================================
+// Cache & LocalStorage
 const CACHE_KEY = 'chat_cache_' + orderId;
 const MAX_CACHE = 200;
 function readCache() { try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || []; } catch { return []; } }
@@ -118,7 +116,6 @@ async function uploadToR2WithProgress(file, opts = {}) {
     try {
         const url = await uploadToR2(file, 'chat-media', { idFolder: opts.idFolder, mediaType: opts.mediaType, maxSizeMB: opts.maxSizeMB, onProgress: (p) => { if (typeof p === 'number') realP = p; else if (p && typeof p.percent === 'number') realP = p.percent; } });
         clearInterval(tick); onProgress(100); 
-        // 💾 Save to Local IndexedDB for instant future sharing
         saveBlobToDB(url, file);
         return url;
     } catch (e) { clearInterval(tick); throw e; }
@@ -209,7 +206,25 @@ function renderBubble(m) {
         </div>`;
     } 
     else if (m.type === 'document' && m.file_url) {
-        mediaHtml = `<a href="javascript:void(0)" onclick="openDocumentPreview('${m.file_url}', '${escapeHtml(m.message || 'document')}')" class="doc-link"><i class="fas fa-file"></i><span>${escapeHtml(m.message || 'Document')}</span></a>`;
+        const fname = m.message || 'Document.pdf';
+        let ext = fname.split('.').pop().toUpperCase();
+        if (ext.length > 4) ext = 'FILE';
+        
+        let iconBg = '#6b7280';
+        if (ext === 'PDF') iconBg = '#dc2626';
+        else if (ext === 'DOC' || ext === 'DOCX') iconBg = '#2563eb';
+        else if (ext === 'XLS' || ext === 'XLSX') iconBg = '#16a34a';
+        else if (ext === 'ZIP' || ext === 'RAR') iconBg = '#d97706';
+
+        mediaHtml = `<div class="wa-doc-bubble" onclick="openNativeDocument('${m.file_url}', '${escapeHtml(fname)}')">
+            <div class="wa-doc-icon" style="background: ${iconBg}">
+                <span style="position:relative; z-index:1;">${ext}</span>
+            </div>
+            <div class="wa-doc-info">
+                <div class="wa-doc-name">${escapeHtml(fname)}</div>
+                <div class="wa-doc-size">${m._fileSize ? formatSize(m._fileSize) : ''} • ${ext}</div>
+            </div>
+        </div>`;
     }
 
     const checkbox = selectionMode ? '<div class="select-checkbox"></div>' : '';
@@ -241,7 +256,7 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
     const localUrl = (type === 'image' || type === 'video') ? URL.createObjectURL(file) : null;
     pendingUploads[tempId] = { file, type, caption, localUrl }; 
     
-    const tempMsg = { id: tempId, sender_phone: riderPhone, message: caption, type, file_url: localUrl, status: 'uploading', _fileSize: file.size, created_at: new Date().toISOString() };
+    const tempMsg = { id: tempId, sender_phone: riderPhone, message: caption || file.name, type, file_url: localUrl, status: 'uploading', _fileSize: file.size, created_at: new Date().toISOString() };
     if (!existingId) { appendBubble(tempMsg); addTempToCache(tempMsg); }
     
     let retries = 3; let success = false; let url = null;
@@ -259,14 +274,13 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
         removeTempFromCache(tempId);
         delete pendingUploads[tempId];
         
-        const { data, error } = await _supabase.from('order_chats').insert([{ order_id: orderId, sender_phone: riderPhone, message: caption, type, file_url: url, status: 'sent' }]).select().single();
+        const { data, error } = await _supabase.from('order_chats').insert([{ order_id: orderId, sender_phone: riderPhone, message: caption || file.name, type, file_url: url, status: 'sent' }]).select().single();
         
         if (!error && data) {
             const cache = readCache(); 
             if (!cache.some(m => m.id === data.id)) { cache.push(data); writeCache(cache); }
             
             const oldBubble = document.querySelector(`[data-mid="${tempId}"]`);
-            
             if (activeMediaUrl === localUrl) {
                 activeMediaUrl = url;
                 document.getElementById('fullScreenImage').src = url;
@@ -285,10 +299,10 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
                     const meta = oldBubble.querySelector('.bubble-meta');
                     if (meta) meta.innerHTML = `${new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} <i class="fas fa-check"></i>`;
                 } else {
-                    oldBubble.outerHTML = renderBubble(data);
+                    oldBubble.outerHTML = renderBubble({...data, _fileSize: file.size});
                 }
             } else {
-                appendBubble(data);
+                appendBubble({...data, _fileSize: file.size});
             }
             if (localUrl) URL.revokeObjectURL(localUrl);
         }
@@ -379,27 +393,85 @@ function switchCamera() { cameraFacing = cameraFacing === 'environment' ? 'user'
 function capturePhoto() {
     const v = document.getElementById('cameraVideo'); const c = document.createElement('canvas');
     c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
-    c.toBlob(blob => { const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' }); closeCamera(); openImagePreview(file); }, 'image/jpeg', 0.92);
+    c.toBlob(blob => { const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' }); closeCamera(); openMediaPreview(file); }, 'image/jpeg', 0.92);
 }
 
 // ================================================================
-//  Preview & Viewer
+//  Preview, Viewer & Document Open
 // ================================================================
 function handleFilePick(input) {
     const files = Array.from(input.files); input.value = '';
     if (!files.length) return;
-    const file = files[0];
-    const type = getTypeFromFile(file);
-    if (type === 'image') { openImagePreview(file); }
-    else { uploadAndSend(file, type); }
+    openMediaPreview(files[0]);
 }
 
-function openImagePreview(file) {
+function openMediaPreview(file) {
     previewFile = file;
-    document.getElementById('previewImg').src = URL.createObjectURL(file);
+    const type = getTypeFromFile(file);
+    const imgEl = document.getElementById('previewImg');
+    const docEl = document.getElementById('docPreviewImg');
+    
+    if (type === 'image') {
+        imgEl.src = URL.createObjectURL(file);
+        imgEl.classList.remove('hidden');
+        docEl.classList.add('hidden');
+    } else if (type === 'document') {
+        imgEl.classList.add('hidden');
+        docEl.classList.remove('hidden');
+        
+        const fname = file.name;
+        let ext = fname.split('.').pop().toUpperCase();
+        if (ext.length > 4) ext = 'FILE';
+        let iconBg = ext === 'PDF' ? '#dc2626' : ext.includes('DOC') ? '#2563eb' : ext.includes('XLS') ? '#16a34a' : '#6b7280';
+
+        docEl.innerHTML = `<div style="text-align:center;">
+            <div style="width:80px;height:100px;background:${iconBg};border-radius:8px;display:flex;align-items:center;justify-content:center;color:white;font-size:20px;font-weight:bold;margin:0 auto 10px;box-shadow:0 4px 6px rgba(0,0,0,0.3);">
+                <span style="position:relative; z-index:1;">${ext}</span>
+            </div>
+            <p style="color:white;font-size:14px;font-weight:600;word-break:break-all;max-width:250px;margin:0 auto;">${escapeHtml(fname)}</p>
+            <p style="color:#9ca3af;font-size:12px;margin-top:4px;">${formatSize(file.size)} • ${ext}</p>
+        </div>`;
+    } else {
+        uploadAndSend(file, type); // Direct send for video/audio
+        return;
+    }
+    
     document.getElementById('captionInput').value = '';
     document.getElementById('imagePreviewModal').classList.remove('hidden');
     history.pushState({ modal: 'preview', depth: 1 }, '');
+}
+
+function sendFromPreview() {
+    const caption = document.getElementById('captionInput').value.trim();
+    const file = previewFile;
+    document.getElementById('imagePreviewModal').classList.add('hidden');
+    previewFile = null; 
+    if (history.state && history.state.depth) history.go(-history.state.depth);
+    
+    const type = getTypeFromFile(file);
+    uploadAndSend(file, type, caption);
+}
+
+// 🚀 Native "Open With" logic for documents
+async function openNativeDocument(url, filename) {
+    try {
+        let blob = await getBlobFromDB(url);
+        if (!blob) {
+            const r = await fetch(url);
+            blob = await r.blob();
+            saveBlobToDB(url, blob);
+        }
+        
+        const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+        
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: filename });
+        } else {
+            window.open(url, '_blank');
+        }
+    } catch (e) {
+        window.open(url, '_blank');
+    }
 }
 
 function openFullScreenImage(url, type) {
@@ -409,34 +481,14 @@ function openFullScreenImage(url, type) {
     document.getElementById('fullScreenImage').src = url;
     document.getElementById('imageViewerModal').classList.remove('hidden');
     history.pushState({ modal: 'viewer', depth: 1 }, '');
-    
-    // Background fetch to local cache if not already there
     getBlobFromDB(url).then(b => { if (!b) fetch(url).then(r => r.blob()).then(blob => saveBlobToDB(url, blob)).catch(()=>{}); });
 }
 
 function openDocumentPreview(url, name) {
-    activeMediaUrl = url;
-    activeMediaType = 'document';
-    document.getElementById('fullScreenImage').classList.add('hidden');
-    const iframe = document.getElementById('docViewer');
-    iframe.src = `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`;
-    iframe.classList.remove('hidden');
-    document.getElementById('imageViewerModal').classList.remove('hidden');
-    history.pushState({ modal: 'viewer', depth: 1 }, '');
+    openNativeDocument(url, name);
 }
 
-function sendFromPreview() {
-    const caption = document.getElementById('captionInput').value.trim();
-    const file = previewFile;
-    document.getElementById('imagePreviewModal').classList.add('hidden');
-    previewFile = null; 
-    if (history.state && history.state.depth) history.go(-history.state.depth);
-    uploadAndSend(file, 'image', caption);
-}
-
-// ================================================================
-//  🚀 DOWNLOAD (Fixed: Uses Local DB first)
-// ================================================================
+// Download & Share (Viewer)
 async function downloadMedia() {
     if (!activeMediaUrl) return;
     try {
@@ -455,20 +507,15 @@ async function downloadMedia() {
         document.body.removeChild(l);
         setTimeout(() => URL.revokeObjectURL(l.href), 1000);
     } catch (e) { 
-        console.error('Download error:', e);
         window.open(activeMediaUrl, '_blank');
     }
 }
 
-// ================================================================
-//  🚀 SHARE (Fixed: Uses Local DB first)
-// ================================================================
 async function shareFileFromUrl(url, customName = null) {
     if (!url) throw new Error('No file URL');
     if (!navigator.share) throw new Error('Aapka browser share support nahi karta.');
     
     let blob = await getBlobFromDB(url);
-    
     if (!blob) {
         try {
             const r = await fetch(url);
@@ -484,27 +531,21 @@ async function shareFileFromUrl(url, customName = null) {
             const ext = (blob.type.split('/')[1] || 'bin').split(';')[0];
             const name = customName || `file_${Date.now()}.${ext}`;
             const file = new File([blob], name, { type: blob.type });
-            
             if (navigator.canShare({ files: [file] })) {
                 await navigator.share({ files: [file], title: 'Faster Rider' });
                 return;
             }
         } catch (fileErr) {
             if (fileErr.name === 'AbortError') throw fileErr;
-            console.warn('File share failed:', fileErr);
         }
     }
-    
     await navigator.share({ title: 'Faster Rider', url: url });
 }
 
 async function shareMedia() {
     if (!activeMediaUrl) return;
-    try {
-        await shareFileFromUrl(activeMediaUrl);
-    } catch (e) {
+    try { await shareFileFromUrl(activeMediaUrl); } catch (e) {
         if (e.name === 'AbortError') return;
-        console.error('Share failed:', e);
         alert('Share nahi ho paya: ' + e.message + '\n\nAb file download ho rahi hai.');
         downloadMedia();
     }
@@ -515,21 +556,15 @@ async function shareMessageAction() {
     closeActionSheet();
     const msg = readCache().find(m => m.id === id);
     if (!msg) return;
-    
     try {
         if (msg.type === 'text') {
-            if (navigator.share) {
-                await navigator.share({ title: 'Message', text: msg.message });
-            } else {
-                await navigator.clipboard.writeText(msg.message);
-                alert('Text copy ho gaya!');
-            }
+            if (navigator.share) await navigator.share({ title: 'Message', text: msg.message });
+            else { await navigator.clipboard.writeText(msg.message); alert('Text copy ho gaya!'); }
         } else if (msg.file_url) {
-            await shareFileFromUrl(msg.file_url);
+            await shareFileFromUrl(msg.file_url, msg.message);
         }
     } catch (e) {
         if (e.name === 'AbortError') return;
-        console.error('Share message failed:', e);
         alert('Share nahi ho paya: ' + e.message);
     }
 }
