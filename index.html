@@ -2,177 +2,219 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
-    <title>Faster Rider - Customer Chat</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Faster Rider - Home</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./r2-upload.js"></script>
-    <link rel="stylesheet" href="./customer-chat.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #0f172a; color: white; overflow-x: hidden; }
+        
+        .glass-card { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.08); }
+        
+        #sidebar { transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1); z-index: 100; }
+        .sidebar-off { transform: translateX(-100%); }
+        .sidebar-on { transform: translateX(0); }
+        .overlay { background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); display: none; position: fixed; inset: 0; z-index: 90; }
+        .overlay.active { display: block; }
+
+        .main-btn { transition: all 0.2s ease; height: 160px; }
+        .main-btn:active { transform: scale(0.96); }
+        
+        .shift-active { background: #22c55e; box-shadow: 0 0 15px rgba(34, 197, 94, 0.4); }
+        .shift-off { background: #ef4444; }
+
+        .brand-logo-gol { 
+            object-fit: cover; 
+            border-radius: 9999px; 
+            border: 2px solid #f97316;
+            background: white; 
+        }
+    </style>
 </head>
-<body class="fixed inset-0 flex flex-col overflow-hidden bg-[#e5ddd5]">
+<body class="p-4">
 
-    <!-- Top Upload Progress -->
-    <div id="topProgress" class="top-progress hidden">
-        <div class="top-progress-inner">
-            <div class="top-progress-icon"><i class="fas fa-cloud-upload-alt"></i></div>
-            <div class="top-progress-body">
-                <p id="topProgressLabel" class="top-progress-label">Uploading...</p>
-                <div class="top-progress-track"><div id="topProgressBar" class="top-progress-bar" style="width:0%"></div></div>
+    <div id="overlay" class="overlay" onclick="toggleSidebar()"></div>
+
+    <aside id="sidebar" class="sidebar-off fixed top-0 left-0 h-full w-[80%] max-w-[300px] glass-card shadow-2xl p-6 z-[100] flex flex-col">
+        <div class="flex justify-between items-center mb-8">
+            <div class="flex items-center gap-3">
+                <img id="sideLogo" src="" class="w-12 h-12 brand-logo-gol hidden" alt="Logo">
+                <div id="sidebarLogoFallback" class="w-12 h-12 bg-orange-500 rounded-full flex items-center justify-center">
+                    <i class="fas fa-motorcycle text-white"></i>
+                </div>
+                <div>
+                    <h2 id="sideRiderName" class="text-sm font-black text-white">Rider</h2>
+                    <p class="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Faster Fleet</p>
+                </div>
             </div>
-            <button onclick="hideProgress()" class="top-progress-close"><i class="fas fa-times"></i></button>
+            <button onclick="toggleSidebar()"><i class="fas fa-arrow-left text-slate-400"></i></button>
         </div>
-    </div>
 
-    <!-- Header -->
-    <header class="bg-[#075e54] p-4 text-white flex items-center shadow-md shrink-0 z-10">
-        <i class="fas fa-arrow-left mr-4 cursor-pointer text-lg" onclick="selectionMode ? cancelSelection() : history.back()"></i>
-        <div id="headerInfo" class="flex-1 min-w-0">
-            <h1 id="headerTitle" class="font-bold text-sm uppercase tracking-tight truncate">Customer Chat</h1>
-            <p class="text-[10px] opacity-80 flex items-center gap-1">
-                <span id="statusDot" class="status-dot status-online"></span>
-                <span id="statusText">Online</span>
-            </p>
+        <div class="mb-6 p-4 rounded-3xl bg-white/5 border border-white/5">
+            <div class="flex justify-between items-center mb-3">
+                <span class="text-[10px] font-bold uppercase text-slate-500">Shift Status</span>
+                <span id="statusLabel" class="text-[9px] font-black px-2 py-0.5 rounded-full bg-red-500">OFFLINE</span>
+            </div>
+            <button id="shiftBtn" onclick="toggleShift()" class="w-full shift-off py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest">
+                Start Shift
+            </button>
         </div>
-        <div id="selectionBar" class="hidden flex items-center gap-3">
-            <span id="selectionCount" class="text-sm font-bold">0 selected</span>
-            <button onclick="deleteSelected()" class="w-9 h-9 rounded-full bg-red-500/90 flex items-center justify-center"><i class="fas fa-trash text-sm"></i></button>
-            <button onclick="cancelSelection()" class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center"><i class="fas fa-times text-sm"></i></button>
+
+        <div class="space-y-1">
+            <button onclick="location.href='rider-notification.html'" class="w-full flex items-center gap-3 p-4 hover:bg-white/5 rounded-2xl text-sm font-bold text-slate-300">
+                <i class="fas fa-bell text-cyan-400 w-5 animate-bounce"></i> Alerts & Messages
+            </button>
+            <button onclick="location.href='rider-wallet.html'" class="w-full flex items-center gap-3 p-4 hover:bg-white/5 rounded-2xl text-sm font-bold text-slate-300">
+                <i class="fas fa-wallet text-orange-500 w-5"></i> My Wallet
+            </button>
+            
+            <button onclick="location.href='my-earnings.html'" class="w-full flex items-center gap-3 p-4 hover:bg-white/5 rounded-2xl text-sm font-bold text-slate-300">
+                <i class="fas fa-sack-dollar text-green-500 w-5"></i> My Earnings
+            </button>
+
+            <button onclick="logout()" class="w-full flex items-center gap-3 p-4 text-red-400 hover:bg-red-500/10 rounded-2xl text-sm font-bold mt-4">
+                <i class="fas fa-power-off w-5"></i> Logout
+            </button>
         </div>
+
+        <div class="mt-auto text-center pt-4 border-t border-white/5">
+            <p class="text-[10px] font-bold text-slate-600 uppercase tracking-widest">Faster v2.0</p>
+        </div>
+    </aside>
+
+    <header class="flex justify-between items-center mb-10 pt-2">
+        <button onclick="toggleSidebar()" class="w-10 h-10 glass-card rounded-xl flex items-center justify-center text-orange-500">
+            <i class="fas fa-bars-staggered"></i>
+        </button>
+        <div class="flex items-center gap-2">
+            <img id="headerLogo" src="" class="w-10 h-10 brand-logo-gol hidden" alt="Logo">
+            <h1 id="headerText" class="text-xl font-black italic text-orange-500 tracking-tighter">FASTER</h1>
+        </div>
+        <button onclick="location.href='rider-notification.html'" class="w-10 h-10 glass-card rounded-xl flex items-center justify-center text-orange-500 relative active:scale-95 transition-all">
+            <i class="fas fa-bell"></i>
+            <span class="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full animate-pulse"></span>
+        </button>
     </header>
 
-    <!-- Chat Area -->
-    <main id="chatBox" class="chat-box chat-bg flex-1 p-4 flex flex-col gap-2 overflow-y-auto min-h-0"></main>
-
-    <!-- Footer (Normal) -->
-    <footer id="mainFooter" class="bg-white p-2 flex items-center gap-2 border-t shrink-0 z-20 w-full sticky bottom-0">
-        <button onclick="openAttachmentMenu()" class="footer-icon-btn"><i class="fas fa-plus"></i></button>
-        <button onclick="openCamera()" class="footer-icon-btn"><i class="fas fa-camera"></i></button>
-        <input type="file" id="fileInp" class="hidden" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip" multiple onchange="handleFilePick(this)">
-
-        <div class="flex-1 bg-gray-100 rounded-2xl flex items-center px-4 min-w-0">
-            <textarea id="msgInp" oninput="toggleButtons(); autoHeight(this)" placeholder="Type a message" rows="1" class="w-full bg-transparent py-2 outline-none text-sm resize-none" style="height: 36px; max-height: 100px;"></textarea>
-        </div>
-
-        <div class="flex items-center justify-center w-10 h-10 shrink-0">
-            <button id="sendBtn" onclick="sendMsg('text')" class="hidden bg-[#128c7e] text-white w-full h-full rounded-full flex items-center justify-center"><i class="fas fa-paper-plane text-sm ml-0.5"></i></button>
-            <button id="voiceBtn" onclick="startVoiceRecord()" class="bg-[#128c7e] text-white w-full h-full rounded-full flex items-center justify-center transition-all"><i class="fas fa-microphone" id="micIcon"></i></button>
-        </div>
-    </footer>
-
-    <!-- WhatsApp Style Voice Recording Bar (Footer replacing) -->
-    <div id="recordingBar" class="recording-bar hidden">
-        <button onclick="cancelRecording()" class="text-red-500 text-xl px-3"><i class="fas fa-trash"></i></button>
-        <div class="flex-1 flex items-center gap-3">
-            <span id="recordingTime" class="text-white text-sm font-mono">0:00</span>
-            <div class="recording-wave flex-1"><div class="recording-dot"></div></div>
-        </div>
-        <button onclick="togglePauseRecording()" id="pauseBtn" class="text-white text-xl px-3"><i class="fas fa-pause"></i></button>
-        <button onclick="stopAndSendRecording()" class="bg-[#00a884] w-10 h-10 rounded-full flex items-center justify-center text-white ml-2"><i class="fas fa-paper-plane"></i></button>
-    </div>
-
-    <!-- Attachment Sheet -->
-    <div id="attachMenu" class="modal-overlay hidden" onclick="if(event.target===this)this.classList.add('hidden')">
-        <div class="attach-sheet">
-            <button onclick="pickFile('image/*')" class="attach-item"><div class="attach-icon bg-purple-500"><i class="fas fa-image"></i></div><span>Gallery</span></button>
-            <button onclick="openCamera()" class="attach-item"><div class="attach-icon bg-red-500"><i class="fas fa-camera"></i></div><span>Camera</span></button>
-            <button onclick="pickFile('video/*')" class="attach-item"><div class="attach-icon bg-blue-500"><i class="fas fa-video"></i></div><span>Video</span></button>
-            <button onclick="pickFile('.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip')" class="attach-item"><div class="attach-icon bg-green-600"><i class="fas fa-file"></i></div><span>Document</span></button>
-        </div>
-    </div>
-
-    <!-- Camera Modal -->
-    <div id="cameraModal" class="modal-overlay hidden">
-        <div class="camera-box">
-            <video id="cameraVideo" autoplay playsinline class="camera-video"></video>
-            <div class="camera-controls">
-                <button onclick="closeCamera()" class="camera-btn"><i class="fas fa-times"></i></button>
-                <button onclick="capturePhoto()" class="camera-btn capture-btn"><i class="fas fa-circle"></i></button>
-                <button onclick="switchCamera()" class="camera-btn"><i class="fas fa-sync-alt"></i></button>
+    <div class="flex gap-4">
+        <button onclick="location.href='pending-orders.html'" class="main-btn flex-1 glass-card rounded-[2rem] flex flex-col items-center justify-center text-center p-4">
+            <div class="w-12 h-12 bg-orange-500/10 text-orange-500 rounded-2xl flex items-center justify-center text-xl mb-3">
+                <i class="fas fa-box"></i>
             </div>
-        </div>
-    </div>
+            <span class="text-[11px] font-black uppercase tracking-tight leading-tight">Pending<br>Orders</span>
+        </button>
 
-    <!-- Image Preview & Caption Modal -->
-    <div id="imagePreviewModal" class="modal-overlay hidden bg-black/95 flex flex-col" style="z-index: 1000;">
-        <div class="w-full p-4 flex justify-between items-center text-white">
-            <button onclick="closeImagePreview()" class="text-2xl"><i class="fas fa-times"></i></button>
-            <button onclick="openEditorForPreview()" class="text-xl"><i class="fas fa-pen"></i></button>
-        </div>
-        <div class="flex-1 flex items-center justify-center overflow-hidden p-2">
-            <img id="previewImg" class="max-w-full max-h-full object-contain">
-        </div>
-        <div class="p-4 bg-[#1f2c34] flex items-center gap-2">
-            <input type="text" id="captionInput" placeholder="Add a caption..." class="flex-1 bg-[#2a3942] text-white rounded-full px-4 py-3 outline-none text-sm">
-            <button onclick="sendFromPreview()" class="bg-[#00a884] w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg"><i class="fas fa-paper-plane"></i></button>
-        </div>
-    </div>
-
-    <!-- Full Screen Image Viewer -->
-    <div id="imageViewerModal" class="modal-overlay hidden bg-black/95 flex items-center justify-center" style="z-index: 1005;" onclick="if(event.target===this)this.classList.add('hidden')">
-        <button onclick="document.getElementById('imageViewerModal').classList.add('hidden')" class="absolute top-4 left-4 text-white text-2xl z-50"><i class="fas fa-times"></i></button>
-        <img id="fullScreenImage" class="max-w-full max-h-full object-contain">
-    </div>
-
-    <!-- Image Editor Modal -->
-    <div id="imageEditor" class="modal-overlay hidden" style="z-index: 1010;">
-        <div class="editor-box">
-            <div class="editor-header">
-                <button onclick="closeEditor()" class="editor-close"><i class="fas fa-times"></i></button>
-                <span class="editor-title">Edit Image</span>
-                <button onclick="saveEditorAndPreview()" class="editor-send">Next</button>
+        <button onclick="location.href='assigned-orders.html'" class="main-btn flex-1 bg-orange-500 rounded-[2rem] flex flex-col items-center justify-center text-center p-4 text-slate-900 shadow-lg shadow-orange-500/20">
+            <div class="w-12 h-12 bg-slate-900/10 text-slate-900 rounded-2xl flex items-center justify-center text-xl mb-3">
+                <i class="fas fa-motorcycle"></i>
             </div>
-            <div class="editor-tools">
-                <button data-tool="pen" class="tool-btn active"><i class="fas fa-pen"></i></button>
-                <button data-tool="arrow" class="tool-btn"><i class="fas fa-arrow-right"></i></button>
-                <button data-tool="rect" class="tool-btn"><i class="fas fa-square"></i></button>
-                <button data-tool="circle" class="tool-btn"><i class="fas fa-circle-notch"></i></button>
-                <button data-tool="text" class="tool-btn"><i class="fas fa-font"></i></button>
-                <div class="color-swatches">
-                    <button data-color="#ef4444" class="color-swatch active" style="background:#ef4444"></button>
-                    <button data-color="#fbbf24" class="color-swatch" style="background:#fbbf24"></button>
-                    <button data-color="#22c55e" class="color-swatch" style="background:#22c55e"></button>
-                    <button data-color="#3b82f6" class="color-swatch" style="background:#3b82f6"></button>
-                </div>
-                <button onclick="undoDraw()" class="tool-btn"><i class="fas fa-undo"></i></button>
-                <button onclick="clearDraw()" class="tool-btn"><i class="fas fa-trash"></i></button>
-            </div>
-            <div class="editor-canvas-wrap"><canvas id="editorCanvas"></canvas></div>
-        </div>
+            <span class="text-[11px] font-black uppercase tracking-tight leading-tight">Assigned<br>Orders</span>
+        </button>
     </div>
 
-    <!-- Message Action Sheet -->
-    <div id="msgActionSheet" class="modal-overlay hidden" onclick="if(event.target===this)closeActionSheet()">
-        <div class="action-sheet">
-            <button id="actEdit" onclick="editMessage()" class="action-item"><i class="fas fa-pen"></i> Edit Message</button>
-            <button id="actDelete" onclick="deleteOne()" class="action-item danger"><i class="fas fa-trash"></i> Delete Message</button>
-            <button onclick="startSelection()" class="action-item"><i class="fas fa-check-square"></i> Select Multiple</button>
-            <button onclick="closeActionSheet()" class="action-item cancel">Cancel</button>
+    <script>
+    const SB_URL = "https://hkabhikizdlbavfkualt.supabase.co";
+    const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrYWJoaWtpemRsYmF2Zmt1YWx0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY0ODgyMjUsImV4cCI6MjA5MjA2NDIyNX0.iMlS6-M1aylW8K915LPYDHOg7qUxwu5GelH_CPHLP2U";
+    const _supabase = supabase.createClient(SB_URL, SB_KEY);
+
+    let rider = JSON.parse(localStorage.getItem('riderData'));
+    
+    if(!rider) { window.location.href = 'login.html'; }
+
+    async function loadBranding() {
+        try {
+            const { data } = await _supabase.from('app_settings').select('logo_url').eq('id', 1).single();
+            if(data && data.logo_url) {
+                const hLogo = document.getElementById('headerLogo');
+                const sLogo = document.getElementById('sideLogo');
+                hLogo.src = data.logo_url;
+                hLogo.classList.remove('hidden');
+                document.getElementById('headerText').classList.add('hidden'); 
+                sLogo.src = data.logo_url;
+                sLogo.classList.remove('hidden');
+                document.getElementById('sidebarLogoFallback').classList.add('hidden');
+            }
+        } catch (e) { console.log("Branding error", e); }
+    }
+
+    function toggleSidebar() {
+        document.getElementById('sidebar').classList.toggle('sidebar-on');
+        document.getElementById('sidebar').classList.toggle('sidebar-off');
+        document.getElementById('overlay').classList.toggle('active');
+    }
+
+    async function toggleShift() {
+        const btn = document.getElementById('shiftBtn');
+        const isOnline = btn.classList.contains('shift-active');
+        const nextStatus = isOnline ? 'inactive' : 'active';
+        updateShiftUI(nextStatus === 'active');
+        const { error } = await _supabase.from('riders').update({ shift_status: nextStatus }).eq('phone', rider.phone);
+        if(!error) {
+            rider.shift_status = nextStatus;
+            localStorage.setItem('riderData', JSON.stringify(rider));
+        }
+    }
+
+    function updateShiftUI(isActive) {
+        const btn = document.getElementById('shiftBtn');
+        const label = document.getElementById('statusLabel');
+        if(isActive) {
+            btn.innerText = "Stop Shift";
+            btn.className = "w-full shift-active py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest";
+            label.innerText = "ONLINE";
+            label.className = "text-[9px] font-black px-2 py-0.5 rounded-full bg-green-500";
+        } else {
+            btn.innerText = "Start Shift";
+            btn.className = "w-full shift-off py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest";
+            label.innerText = "OFFLINE";
+            label.className = "text-[9px] font-black px-2 py-0.5 rounded-full bg-red-500";
+        }
+    }
+
+    function logout() { 
+        if(confirm("Are you sure?")) { localStorage.clear(); window.location.href = 'login.html'; }
+    }
+
+    window.onload = () => {
+        if(rider) {
+            document.getElementById('sideRiderName').innerText = rider.name || "Rider";
+            if(rider.shift_status === 'active') updateShiftUI(true);
+        }
+        loadBranding();
+    };
+    // ... script ke andar purana logout hata kar ye teeno paste karein ...
+    function logout() {
+        document.getElementById('logoutModal').classList.remove('hidden');
+    }
+
+    function closeLogoutModal() {
+        document.getElementById('logoutModal').classList.add('hidden');
+    }
+
+    function confirmLogout() {
+        localStorage.clear(); 
+        window.location.href = 'login.html';
+    }
+    </script>
+    
+<div id="logoutModal" class="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 hidden z-[999] transition-all duration-300">
+    <div class="bg-slate-900/90 border border-white/10 rounded-[2.5rem] p-6 w-full max-w-xs text-center shadow-2xl backdrop-blur-xl">
+        <div class="w-16 h-16 bg-orange-500/10 text-orange-500 rounded-full flex items-center justify-center text-2xl mx-auto mb-4 border border-orange-500/20">
+            <i class="fas fa-sign-out-alt"></i>
+        </div>
+        <h3 class="text-lg font-black text-white mb-2 tracking-wide">Are you sure?</h3>
+        <p class="text-[11px] text-slate-400 mb-6 leading-relaxed">Do you really want to log out from Faster Rider application?</p>
+        <div class="flex gap-3">
+            <button onclick="closeLogoutModal()" class="flex-1 py-3 bg-white/5 hover:bg-white/10 active:scale-95 rounded-2xl font-black text-[10px] uppercase tracking-widest text-white transition-all border border-white/5">
+                Cancel
+            </button>
+            <button onclick="confirmLogout()" class="flex-1 py-3 bg-gradient-to-r from-orange-500 to-red-600 active:scale-95 rounded-2xl font-black text-[10px] uppercase tracking-widest text-white shadow-lg shadow-orange-500/20 transition-all">
+                Logout
+            </button>
         </div>
     </div>
-
-    <!-- Confirm Modal -->
-    <div id="confirmModal" class="modal-overlay hidden" onclick="if(event.target===this)closeConfirm()">
-        <div class="confirm-box">
-            <h3 id="confirmTitle">Delete message?</h3>
-            <p id="confirmText">This will remove it for everyone.</p>
-            <div class="confirm-actions">
-                <button onclick="closeConfirm()" class="btn-cancel">Cancel</button>
-                <button id="confirmOkBtn" class="btn-danger">Delete</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Mic Denied Modal -->
-    <div id="chatAlertModal" class="modal-overlay hidden" onclick="if(event.target===this)this.classList.add('hidden')">
-        <div class="confirm-box">
-            <div class="w-16 h-16 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center text-2xl mx-auto mb-4"><i class="fas fa-microphone-slash"></i></div>
-            <h3 class="text-lg font-black text-slate-900 mb-2">Mic Access Denied</h3>
-            <p class="text-[12px] text-slate-500 mb-6">Allow microphone permission from browser settings.</p>
-            <button onclick="document.getElementById('chatAlertModal').classList.add('hidden')" class="w-full py-3 bg-gradient-to-r from-orange-500 to-red-600 rounded-2xl font-black text-xs uppercase tracking-widest text-white">OK</button>
-        </div>
-    </div>
-
-    <script src="./customer-chat.js"></script>
+</div>
 </body>
 </html>
