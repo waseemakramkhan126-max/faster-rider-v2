@@ -20,9 +20,9 @@ body { font-family: 'Plus Jakarta Sans', sans-serif; height: 100dvh; }
 .tick-blue { color: #34b7f1; }
 
 /* ===== WhatsApp Media Loading Spinner ===== */
-.media-container { position: relative; border-radius: 8px; margin-bottom: 4px; overflow: hidden; min-height: 150px; display: flex; align-items: center; justify-content: center; background: #e5e5e5; }
+.media-container { position: relative; border-radius: 8px; margin-bottom: 4px; overflow: hidden; min-height: 120px; display: flex; align-items: center; justify-content: center; background: #e5e5e5; }
 .bubble-media { width: 100%; max-height: 250px; object-fit: cover; display: block; }
-.wa-spinner-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.2); display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.wa-spinner-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.2); display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; }
 .wa-spinner { width: 44px; height: 44px; border: 4px solid rgba(255,255,255,0.4); border-top-color: #25d366; border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { 100% { transform: rotate(360deg); } }
 
@@ -38,6 +38,7 @@ body { font-family: 'Plus Jakarta Sans', sans-serif; height: 100dvh; }
 @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
 .recording-wave { display: flex; align-items: center; gap: 2px; height: 24px; overflow: hidden; }
 .recording-dot { width: 8px; height: 8px; background: #ef4444; border-radius: 50%; animation: pulse-red 1s infinite; }
+.recording-line { flex: 1; height: 2px; background: rgba(255,255,255,0.2); margin-left: 10px; }
 
 /* ===== Modals ===== */
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 999; }
@@ -50,7 +51,7 @@ body { font-family: 'Plus Jakarta Sans', sans-serif; height: 100dvh; }
 .editor-box { background: #fff; border-radius: 20px; overflow: hidden; width: 100%; max-width: 500px; max-height: 92vh; display: flex; flex-direction: column; }
 .editor-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid #e5e7eb; }
 .editor-title { font-weight: 800; font-size: 14px; }
-.editor-close, .editor-send { background: none; border: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; cursor: pointer;}
+.editor-close, .editor-send { background: none; border: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
 .editor-send { background: #128c7e; color: #fff; font-weight: 700; }
 .editor-tools { display: flex; gap: 4px; padding: 8px 10px; background: #f9fafb; overflow-x: auto; }
 .tool-btn { width: 34px; height: 34px; border-radius: 8px; border: none; background: #fff; flex-shrink: 0; cursor: pointer; }
@@ -84,3 +85,13 @@ body { font-family: 'Plus Jakarta Sans', sans-serif; height: 100dvh; }
 .confirm-box { background: #fff; border-radius: 20px; padding: 24px 20px; max-width: 340px; width: 100%; text-align: center; }
 .btn-cancel, .btn-danger { flex: 1; padding: 12px; border-radius: 12px; border: none; font-weight: 700; cursor: pointer; }
 .btn-cancel { background: #f3f4f6; } .btn-danger { background: #dc2626; color: #fff; }
+
+/* Top Progress */
+.top-progress { position: fixed; top: 0; left: 0; right: 0; z-index: 100; }
+.top-progress-inner { background: #075e54; color: #fff; padding: 8px 12px; display: flex; align-items: center; gap: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+.top-progress-icon { font-size: 16px; animation: pulse-red 1.2s infinite; }
+.top-progress-body { flex: 1; min-width: 0; }
+.top-progress-label { font-size: 11px; font-weight: 600; margin: 0 0 4px 0; }
+.top-progress-track { width: 100%; height: 3px; background: rgba(255,255,255,0.25); border-radius: 2px; overflow: hidden; }
+.top-progress-bar { height: 100%; background: #fff; transition: width 0.2s; border-radius: 2px; }
+.top-progress-close { color: rgba(255,255,255,0.7); background: none; border: none; font-size: 14px; cursor: pointer; }
