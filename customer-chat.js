@@ -28,8 +28,12 @@ let pendingUploads = {};
 let activeMediaUrl = null;
 let activeMediaType = null;
 
-let editorState = { canvas: null, ctx: null, img: null, file: null, tool: 'pen', color: '#25d366', lineWidth: 5, drawing: false, startX: 0, startY: 0, history: [] };
-let cropState = { img: null, file: null, isDragging: false, startX: 0, startY: 0 };
+// Editor State
+let editorState = { 
+    canvas: null, ctx: null, img: null, file: null, tool: 'pen', color: '#25d366', lineWidth: 5, 
+    drawing: false, startX: 0, startY: 0, history: [],
+    isCropping: false, cropBox: {x: 50, y: 50, w: 100, h: 100} 
+};
 
 // Cache & LocalStorage
 const CACHE_KEY = 'chat_cache_' + orderId;
@@ -58,12 +62,7 @@ function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c
 function formatSize(bytes) { if (!bytes) return '0 B'; if (bytes < 1024) return bytes + ' B'; if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' kB'; return (bytes / (1024 * 1024)).toFixed(1) + ' MB'; }
 function getTypeFromFile(file) { const mime = file.type || ''; if (mime.startsWith('image/')) return 'image'; if (mime.startsWith('video/')) return 'video'; if (mime.startsWith('audio/')) return 'voice'; return 'document'; }
 
-// Progress
-function showProgress(label, percent = 0) { document.getElementById('topProgressLabel').textContent = label; document.getElementById('topProgressBar').style.width = percent + '%'; document.getElementById('topProgress').classList.remove('hidden'); }
-function updateProgress(percent, label) { if (label) document.getElementById('topProgressLabel').textContent = label; document.getElementById('topProgressBar').style.width = Math.min(100, percent) + '%'; }
-function hideProgress() { document.getElementById('topProgress').classList.add('hidden'); }
-
-// Upload Wrapper
+// Upload Wrapper (No Top Progress, only background task)
 async function uploadToR2WithProgress(file, opts = {}) {
     const onProgress = opts.onProgress || (() => {});
     const estMs = Math.max(2000, (file.size / (1024 * 1024)) * 500);
@@ -76,7 +75,7 @@ async function uploadToR2WithProgress(file, opts = {}) {
 }
 
 // ================================================================
-//  Render Bubbles
+//  Render Bubbles (WhatsApp Exact UI)
 // ================================================================
 function renderBubble(m) {
     const isMe = m.sender_phone === riderPhone;
@@ -101,7 +100,7 @@ function renderBubble(m) {
         showText = false; 
         if (uploading) {
             mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#dcf8c6' : '#fff'};">
-                <div class="wa-voice-left"><div class="wa-uploading-spinner"></div></div>
+                <div class="wa-voice-left"><div class="wa-uploading-ring"><i class="fas fa-times"></i></div></div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top"><div class="wa-uploading-dots"></div></div>
                     <div class="wa-voice-bottom"><span>${formatSize(m._fileSize || 0)}</span><span>${metaHtml}</span></div>
@@ -109,7 +108,7 @@ function renderBubble(m) {
             </div>`;
         } else if (failed) {
             mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#dcf8c6' : '#fff'};">
-                <div class="wa-voice-left"><div class="wa-failed-icon" onclick="retryUpload('${m.id}')"><i class="fas fa-redo"></i></div></div>
+                <div class="wa-voice-left"><div class="wa-failed-ring" onclick="retryUpload('${m.id}')"><i class="fas fa-redo"></i></div></div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top"><div class="wa-uploading-dots" style="opacity:0.3;"></div></div>
                     <div class="wa-voice-bottom" style="color:#ef4444; cursor:pointer;" onclick="retryUpload('${m.id}')">
@@ -193,12 +192,11 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
     
     const tempMsg = { id: tempId, sender_phone: riderPhone, message: caption, type, file_url: localUrl, status: 'uploading', _fileSize: file.size, created_at: new Date().toISOString() };
     if (!existingId) { appendBubble(tempMsg); addTempToCache(tempMsg); }
-    showProgress(`Uploading...`, 0);
     
     let retries = 3; let success = false; let url = null;
     while (retries > 0 && !success) {
         try {
-            url = await uploadToR2WithProgress(file, { idFolder: orderId, mediaType: type, maxSizeMB: 25, onProgress: (p) => updateProgress(p) });
+            url = await uploadToR2WithProgress(file, { idFolder: orderId, mediaType: type, maxSizeMB: 25 });
             success = true;
         } catch (e) {
             retries--;
@@ -207,14 +205,12 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
     }
 
     if (success) {
-        updateProgress(100, 'Done'); setTimeout(hideProgress, 350);
         document.querySelector(`[data-mid="${tempId}"]`)?.remove();
         removeTempFromCache(tempId);
         delete pendingUploads[tempId];
         if (localUrl) URL.revokeObjectURL(localUrl);
         await sendUploadedMedia(type, url, caption);
     } else {
-        hideProgress();
         const b = document.querySelector(`[data-mid="${tempId}"]`);
         if (b) b.outerHTML = renderBubble({ ...tempMsg, file_url: localUrl, status: 'failed' });
         let cache = readCache(); let idx = cache.findIndex(m => m.id === tempId);
@@ -277,7 +273,7 @@ async function sendUploadedMedia(type, url, messageText = '') {
 }
 
 // ================================================================
-//  Camera Function (FIXED)
+//  Camera Function
 // ================================================================
 async function openCamera() {
     document.getElementById('attachMenu').classList.add('hidden');
@@ -295,24 +291,15 @@ function closeCamera() {
     if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; } 
     document.getElementById('cameraModal').classList.add('hidden'); 
 }
-function switchCamera() { 
-    cameraFacing = cameraFacing === 'environment' ? 'user' : 'environment'; 
-    openCamera(); 
-}
+function switchCamera() { cameraFacing = cameraFacing === 'environment' ? 'user' : 'environment'; openCamera(); }
 function capturePhoto() {
-    const v = document.getElementById('cameraVideo'); 
-    const c = document.createElement('canvas');
-    c.width = v.videoWidth; c.height = v.videoHeight; 
-    c.getContext('2d').drawImage(v, 0, 0);
-    c.toBlob(blob => { 
-        const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' }); 
-        closeCamera(); 
-        openImagePreview(file); 
-    }, 'image/jpeg', 0.92);
+    const v = document.getElementById('cameraVideo'); const c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+    c.toBlob(blob => { const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' }); closeCamera(); openImagePreview(file); }, 'image/jpeg', 0.92);
 }
 
 // ================================================================
-//  Preview, Editor & Crop
+//  Preview, Editor & CROP
 // ================================================================
 function handleFilePick(input) {
     const files = Array.from(input.files); input.value = '';
@@ -364,6 +351,7 @@ function openEditorForPreview() {
     openEditorForFile(previewFile);
     history.pushState({ modal: 'editor' }, '');
 }
+
 function openEditorForFile(file) {
     const reader = new FileReader();
     reader.onload = e => {
@@ -373,7 +361,12 @@ function openEditorForFile(file) {
             const r = Math.min(window.innerWidth / img.width, (window.innerHeight - 150) / img.height, 1);
             canvas.width = Math.round(img.width * r); canvas.height = Math.round(img.height * r);
             const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            editorState = { canvas, ctx, img, file, tool: 'pen', color: '#25d366', lineWidth: 5, drawing: false, startX: 0, startY: 0, history: [ctx.getImageData(0, 0, canvas.width, canvas.height)] };
+            
+            editorState = { 
+                canvas, ctx, img, file, tool: 'pen', color: '#25d366', lineWidth: 5, 
+                drawing: false, startX: 0, startY: 0, history: [ctx.getImageData(0, 0, canvas.width, canvas.height)],
+                isCropping: false, cropBox: {x: 20, y: 20, w: canvas.width-40, h: canvas.height-40}
+            };
             document.getElementById('imageEditor').classList.remove('hidden');
             document.getElementById('colorPicker').value = '#25d366';
             document.getElementById('brushSize').value = 5;
@@ -382,112 +375,128 @@ function openEditorForFile(file) {
         }; img.src = e.target.result;
     }; reader.readAsDataURL(file);
 }
+
 function setEditorTool(tool) {
     editorState.tool = tool;
     document.getElementById('toolPen').classList.toggle('bg-white/20', tool === 'pen');
     document.getElementById('toolText').classList.toggle('bg-white/20', tool === 'text');
+    document.getElementById('toolCrop').classList.toggle('bg-white/20', tool === 'crop');
+    
+    const cropOverlay = document.getElementById('editorCropOverlay');
+    if (tool === 'crop') {
+        editorState.isCropping = true;
+        cropOverlay.classList.remove('hidden');
+        updateCropBoxUI();
+    } else {
+        editorState.isCropping = false;
+        cropOverlay.classList.add('hidden');
+    }
 }
+
+function updateCropBoxUI() {
+    const overlay = document.getElementById('editorCropOverlay');
+    const canvas = editorState.canvas;
+    const rect = canvas.getBoundingClientRect();
+    const box = editorState.cropBox;
+    
+    // Convert canvas coords to display coords
+    const scaleX = rect.width / canvas.width;
+    const scaleY = rect.height / canvas.height;
+    
+    overlay.style.left = (rect.left + box.x * scaleX) + 'px';
+    overlay.style.top = (rect.top + box.y * scaleY) + 'px';
+    overlay.style.width = (box.w * scaleX) + 'px';
+    overlay.style.height = (box.h * scaleY) + 'px';
+}
+
 function closeEditor() { document.getElementById('imageEditor').classList.add('hidden'); }
+
 function saveEditorAndPreview() {
-    editorState.canvas.toBlob(blob => {
-        const file = new File([blob], 'edited.jpg', { type: 'image/jpeg' });
-        document.getElementById('imageEditor').classList.add('hidden');
-        openImagePreview(file);
-    }, 'image/jpeg', 0.9);
+    if (editorState.isCropping) {
+        // Apply Crop
+        const { canvas, ctx, cropBox } = editorState;
+        const croppedCanvas = document.createElement('canvas');
+        croppedCanvas.width = cropBox.w; croppedCanvas.height = cropBox.h;
+        croppedCanvas.getContext('2d').drawImage(canvas, cropBox.x, cropBox.y, cropBox.w, cropBox.h, 0, 0, cropBox.w, cropBox.h);
+        
+        croppedCanvas.toBlob(blob => {
+            const file = new File([blob], 'edited.jpg', { type: 'image/jpeg' });
+            document.getElementById('imageEditor').classList.add('hidden');
+            openImagePreview(file);
+        }, 'image/jpeg', 0.9);
+    } else {
+        editorState.canvas.toBlob(blob => {
+            const file = new File([blob], 'edited.jpg', { type: 'image/jpeg' });
+            document.getElementById('imageEditor').classList.add('hidden');
+            openImagePreview(file);
+        }, 'image/jpeg', 0.9);
+    }
 }
+
 function attachEditorEvents() {
     const canvas = editorState.canvas; 
     if (canvas._attached) return; canvas._attached = true;
     document.getElementById('colorPicker').oninput = (e) => editorState.color = e.target.value;
     document.getElementById('brushSize').oninput = (e) => editorState.lineWidth = parseInt(e.target.value);
+    
     const getPos = e => { const r = canvas.getBoundingClientRect(); const p = e.touches ? e.touches[0] : e.changedTouches ? e.changedTouches[0] : e; return { x: (p.clientX - r.left) * (canvas.width / r.width), y: (p.clientY - r.top) * (canvas.height / r.height) }; };
+    
     const start = e => { 
-        e.preventDefault(); const pos = getPos(e); editorState.drawing = true; editorState.startX = pos.x; editorState.startY = pos.y; 
+        e.preventDefault(); const pos = getPos(e); 
+        if (editorState.isCropping) return; // Handle crop drag separately if needed
+        
+        editorState.drawing = true; editorState.startX = pos.x; editorState.startY = pos.y; 
         editorState.history.push(editorState.ctx.getImageData(0,0,canvas.width,canvas.height)); if(editorState.history.length>30) editorState.history.shift(); 
-        if(editorState.tool==='text'){ const t = prompt('Enter text:'); if(t){ const ctx=editorState.ctx; ctx.font='bold 24px sans-serif'; ctx.fillStyle=editorState.color; ctx.fillText(t,pos.x,pos.y); } editorState.drawing=false; return; } 
-        if(editorState.tool==='pen'){ const ctx=editorState.ctx; ctx.beginPath(); ctx.moveTo(pos.x,pos.y); ctx.strokeStyle=editorState.color; ctx.lineWidth=editorState.lineWidth; ctx.lineCap='round'; ctx.lineJoin='round'; } 
+        if(editorState.tool==='text'){ 
+            const t = prompt('Enter text:'); 
+            if(t){ const ctx=editorState.ctx; ctx.font='bold 24px sans-serif'; ctx.fillStyle=editorState.color; ctx.fillText(t,pos.x,pos.y); } 
+            editorState.drawing=false; return; 
+        } 
+        if(editorState.tool==='pen'){ 
+            const ctx=editorState.ctx; ctx.beginPath(); ctx.moveTo(pos.x,pos.y); ctx.strokeStyle=editorState.color; ctx.lineWidth=editorState.lineWidth; ctx.lineCap='round'; ctx.lineJoin='round'; 
+        } 
     };
-    const move = e => { if(!editorState.drawing) return; e.preventDefault(); const pos=getPos(e); if(editorState.tool==='pen'){ editorState.ctx.lineTo(pos.x,pos.y); editorState.ctx.stroke(); } };
+    const move = e => { if(!editorState.drawing || editorState.isCropping) return; e.preventDefault(); const pos=getPos(e); if(editorState.tool==='pen'){ editorState.ctx.lineTo(pos.x,pos.y); editorState.ctx.stroke(); } };
     const end = () => { editorState.drawing = false; };
+    
     canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); canvas.addEventListener('mouseup', end); canvas.addEventListener('mouseleave', end);
     canvas.addEventListener('touchstart', start, {passive:false}); canvas.addEventListener('touchmove', move, {passive:false}); canvas.addEventListener('touchend', end);
-}
-function undoDraw() { if(editorState.history.length>1){ editorState.history.pop(); editorState.ctx.putImageData(editorState.history[editorState.history.length-1],0,0); } }
-function clearDraw() { const { ctx, canvas, img } = editorState; ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)]; }
-
-// Crop
-function openCropFromViewer() {
-    if (!activeMediaUrl) return;
-    fetch(activeMediaUrl).then(res => res.blob()).then(blob => {
-        const file = new File([blob], 'crop.jpg', { type: blob.type });
-        const reader = new FileReader();
-        reader.onload = e => {
-            document.getElementById('imageViewerModal').classList.add('hidden');
-            const img = document.getElementById('cropImage');
-            img.src = e.target.result;
-            document.getElementById('cropModal').classList.remove('hidden');
-            setTimeout(() => {
-                const overlay = document.getElementById('cropOverlay');
-                const imgRect = img.getBoundingClientRect();
-                const minSize = Math.min(imgRect.width, imgRect.height) * 0.5;
-                overlay.style.width = minSize + 'px'; overlay.style.height = minSize + 'px';
-                overlay.style.left = ((imgRect.width - minSize) / 2) + 'px'; overlay.style.top = ((imgRect.height - minSize) / 2) + 'px';
-                overlay.style.display = 'block';
-            }, 100);
-            history.pushState({ modal: 'crop' }, '');
-            setupCropDrag();
-        }; reader.readAsDataURL(file);
-    });
-}
-function closeCrop() { document.getElementById('cropModal').classList.add('hidden'); }
-function setupCropDrag() {
-    const overlay = document.getElementById('cropOverlay');
+    
+    // Crop Drag Logic
+    const overlay = document.getElementById('editorCropOverlay');
     let startX, startY, startLeft, startTop;
-    const dragStart = (e) => {
+    const cropStart = (e) => {
+        if (!editorState.isCropping) return;
         e.preventDefault(); const p = e.touches ? e.touches[0] : e;
         startX = p.clientX; startY = p.clientY;
-        startLeft = parseInt(overlay.style.left) || 0; startTop = parseInt(overlay.style.top) || 0;
-        document.addEventListener('mousemove', dragMove); document.addEventListener('mouseup', dragEnd);
-        document.addEventListener('touchmove', dragMove, {passive: false}); document.addEventListener('touchend', dragEnd);
+        startLeft = editorState.cropBox.x; startTop = editorState.cropBox.y;
+        document.addEventListener('mousemove', cropMove); document.addEventListener('mouseup', cropEnd);
+        document.addEventListener('touchmove', cropMove, {passive: false}); document.addEventListener('touchend', cropEnd);
     };
-    const dragMove = (e) => {
+    const cropMove = (e) => {
         e.preventDefault(); const p = e.touches ? e.touches[0] : e;
-        const dx = p.clientX - startX; const dy = p.clientY - startY;
-        const imgRect = document.getElementById('cropImage').getBoundingClientRect();
-        const boxW = overlay.offsetWidth; const boxH = overlay.offsetHeight;
-        let newLeft = startLeft + dx; let newTop = startTop + dy;
-        if (newLeft < 0) newLeft = 0; if (newTop < 0) newTop = 0;
-        if (newLeft + boxW > imgRect.width) newLeft = imgRect.width - boxW;
-        if (newTop + boxH > imgRect.height) newTop = imgRect.height - boxH;
-        overlay.style.left = newLeft + 'px'; overlay.style.top = newTop + 'px';
+        const dx = (p.clientX - startX) * (canvas.width / canvas.getBoundingClientRect().width);
+        const dy = (p.clientY - startY) * (canvas.height / canvas.getBoundingClientRect().height);
+        
+        editorState.cropBox.x = Math.max(0, Math.min(canvas.width - editorState.cropBox.w, startLeft + dx));
+        editorState.cropBox.y = Math.max(0, Math.min(canvas.height - editorState.cropBox.h, startTop + dy));
+        updateCropBoxUI();
     };
-    const dragEnd = () => {
-        document.removeEventListener('mousemove', dragMove); document.removeEventListener('mouseup', dragEnd);
-        document.removeEventListener('touchmove', dragMove); document.removeEventListener('touchend', dragEnd);
+    const cropEnd = () => {
+        document.removeEventListener('mousemove', cropMove); document.removeEventListener('mouseup', cropEnd);
+        document.removeEventListener('touchmove', cropMove); document.removeEventListener('touchend', cropEnd);
     };
-    overlay.onmousedown = dragStart; overlay.ontouchstart = dragStart;
+    overlay.addEventListener('mousedown', cropStart); overlay.addEventListener('touchstart', cropStart, {passive: false});
 }
-function saveCrop() {
-    const img = document.getElementById('cropImage'); const overlay = document.getElementById('cropOverlay');
-    const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d');
-    const imgRect = img.getBoundingClientRect(); const boxRect = overlay.getBoundingClientRect();
-    const scaleX = img.naturalWidth / imgRect.width; const scaleY = img.naturalHeight / imgRect.height;
-    const cropX = (boxRect.left - imgRect.left) * scaleX; const cropY = (boxRect.top - imgRect.top) * scaleY;
-    const cropW = boxRect.width * scaleX; const cropH = boxRect.height * scaleY;
-    canvas.width = cropW; canvas.height = cropH;
-    ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
-    canvas.toBlob(blob => {
-        const file = new File([blob], 'cropped.jpg', { type: 'image/jpeg' });
-        closeCrop(); openImagePreview(file);
-    }, 'image/jpeg', 0.9);
-}
+
+function undoDraw() { if(editorState.history.length>1){ editorState.history.pop(); editorState.ctx.putImageData(editorState.history[editorState.history.length-1],0,0); } }
+function clearDraw() { const { ctx, canvas, img } = editorState; ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)]; }
 
 // ================================================================
 //  History Back Button
 // ================================================================
 window.addEventListener('popstate', (e) => {
     if (!document.getElementById('imageEditor').classList.contains('hidden')) { closeEditor(); if (activeMediaUrl) document.getElementById('imageViewerModal').classList.remove('hidden'); }
-    else if (!document.getElementById('cropModal').classList.contains('hidden')) { closeCrop(); if (activeMediaUrl) document.getElementById('imageViewerModal').classList.remove('hidden'); }
     else if (!document.getElementById('imageViewerModal').classList.contains('hidden')) { document.getElementById('imageViewerModal').classList.add('hidden'); activeMediaUrl = null; }
     else if (!document.getElementById('imagePreviewModal').classList.contains('hidden')) { closeImagePreview(); }
 });
