@@ -59,7 +59,7 @@ body { font-family: 'Plus Jakarta Sans', sans-serif; height: 100dvh; }
 
 #editorCanvas { display: block; touch-action: none; }
 #editorCropOverlay { position: absolute; border: 2px solid white; box-shadow: 0 0 0 9999px rgba(0,0,0,0.6); z-index: 10; cursor: move; }
-.crop-grid-line { position: absolute; background: rgba(255,255,255,0.4); pointer-events: none; }
+
 .h-line-1 { top: 33.33%; left: 0; right: 0; height: 1px; }
 .h-line-2 { top: 66.66%; left: 0; right: 0; height: 1px; }
 .v-line-1 { left: 33.33%; top: 0; bottom: 0; width: 1px; }
