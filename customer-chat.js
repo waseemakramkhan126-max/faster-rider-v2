@@ -28,12 +28,30 @@ let pendingUploads = {};
 let activeMediaUrl = null;
 let activeMediaType = null;
 
-// Cache
+let editorState = { canvas: null, ctx: null, img: null, file: null, tool: 'pen', color: '#25d366', lineWidth: 5, drawing: false, startX: 0, startY: 0, history: [] };
+let cropState = { img: null, file: null, isDragging: false, startX: 0, startY: 0 };
+
+// Cache & LocalStorage
 const CACHE_KEY = 'chat_cache_' + orderId;
 const MAX_CACHE = 200;
 function readCache() { try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || []; } catch { return []; } }
 function writeCache(arr) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(arr.slice(-MAX_CACHE))); } catch { try { localStorage.setItem(CACHE_KEY, JSON.stringify(arr.slice(-50))); } catch {} } }
 function lastTs(arr) { let mx = null; for (const m of arr) if (m.created_at && (!mx || m.created_at > mx)) mx = m.created_at; return mx; }
+
+function addTempToCache(msg) {
+    let cache = readCache();
+    if (!cache.some(m => m.id === msg.id)) { cache.push(msg); writeCache(cache); }
+}
+function removeTempFromCache(id) { writeCache(readCache().filter(m => m.id !== id)); }
+function cleanCacheOnLoad() {
+    let cache = readCache(); let changed = false;
+    cache.forEach(m => {
+        if ((m.status === 'uploading' || m.status === 'failed') && m.file_url && m.file_url.startsWith('blob:')) {
+            m.file_url = null; m.status = 'failed'; changed = true;
+        }
+    });
+    if (changed) writeCache(cache);
+}
 
 // Utils
 function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -58,7 +76,7 @@ async function uploadToR2WithProgress(file, opts = {}) {
 }
 
 // ================================================================
-//  Render Bubbles (WhatsApp Exact UI)
+//  Render Bubbles
 // ================================================================
 function renderBubble(m) {
     const isMe = m.sender_phone === riderPhone;
@@ -79,67 +97,48 @@ function renderBubble(m) {
     let mediaHtml = '';
     let showText = m.message && m.type !== 'document' && m.type !== 'voice' && !uploading;
 
-    // --- WHATSAPP VOICE NOTE UI ---
     if (m.type === 'voice') {
-        showText = false; // Voice ke neeche text nahi dikhana
-        
+        showText = false; 
         if (uploading) {
             mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#dcf8c6' : '#fff'};">
-                <div class="wa-voice-left">
-                    <div class="wa-uploading-spinner"></div>
-                </div>
+                <div class="wa-voice-left"><div class="wa-uploading-spinner"></div></div>
                 <div class="wa-voice-body">
-                    <div class="wa-voice-top">
-                        <div class="wa-uploading-dots"></div>
-                    </div>
-                    <div class="wa-voice-bottom">
-                        <span>${formatSize(m._fileSize || 0)}</span>
-                        <span>${metaHtml}</span>
-                    </div>
+                    <div class="wa-voice-top"><div class="wa-uploading-dots"></div></div>
+                    <div class="wa-voice-bottom"><span>${formatSize(m._fileSize || 0)}</span><span>${metaHtml}</span></div>
                 </div>
             </div>`;
         } else if (failed) {
             mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#dcf8c6' : '#fff'};">
-                <div class="wa-voice-left">
-                    <div class="wa-failed-icon" onclick="retryUpload('${m.id}')"><i class="fas fa-redo"></i></div>
-                </div>
+                <div class="wa-voice-left"><div class="wa-failed-icon" onclick="retryUpload('${m.id}')"><i class="fas fa-redo"></i></div></div>
                 <div class="wa-voice-body">
-                    <div class="wa-voice-top">
-                        <div class="wa-uploading-dots" style="opacity:0.3;"></div>
-                    </div>
+                    <div class="wa-voice-top"><div class="wa-uploading-dots" style="opacity:0.3;"></div></div>
                     <div class="wa-voice-bottom" style="color:#ef4444; cursor:pointer;" onclick="retryUpload('${m.id}')">
-                        <span>Tap to resend</span>
-                        <span>${metaHtml}</span>
+                        <span>Tap to resend</span><span>${metaHtml}</span>
                     </div>
                 </div>
             </div>`;
         } else if (m.file_url) {
             mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#dcf8c6' : '#fff'};">
-                <div class="wa-voice-left">
-                    <img src="${riderAvatar}" class="wa-voice-avatar">
-                    <div class="wa-voice-mic-badge"><i class="fas fa-microphone"></i></div>
-                </div>
+                <div class="wa-voice-left"><img src="${riderAvatar}" class="wa-voice-avatar"><div class="wa-voice-mic-badge"><i class="fas fa-microphone"></i></div></div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top">
                         <button class="wa-play-btn" onclick="toggleAudio(this, '${m.file_url}')"><i class="fas fa-play"></i></button>
                         <button class="wa-speed-btn" onclick="toggleSpeed(this, '${m.file_url}')">1x</button>
                         <div class="wa-waveform" onclick="seekAudio(event, '${m.file_url}')">
-                            <div class="wa-waveform-bg"></div>
-                            <div class="wa-waveform-progress"></div>
-                            <div class="wa-waveform-dot"></div>
+                            <div class="wa-waveform-bg"></div><div class="wa-waveform-progress"></div><div class="wa-waveform-dot"></div>
                         </div>
                     </div>
-                    <div class="wa-voice-bottom">
-                        <span class="wa-voice-duration">0:00</span>
-                        <span>${metaHtml}</span>
-                    </div>
+                    <div class="wa-voice-bottom"><span class="wa-voice-duration">0:00</span><span>${metaHtml}</span></div>
                 </div>
             </div>`;
         }
     } 
-    // --- OTHER MEDIA ---
     else if (uploading) {
-        mediaHtml = `<div class="media-container"><div class="wa-spinner"></div></div>`;
+        if (m.file_url && m.type === 'image') {
+            mediaHtml = `<div class="media-container"><img src="${m.file_url}" class="bubble-media" style="opacity:0.7;"><div class="wa-spinner-overlay"><div class="wa-spinner"></div></div></div>`;
+        } else {
+            mediaHtml = `<div class="media-container"><div class="wa-spinner"></div></div>`;
+        }
     } 
     else if (failed) {
         mediaHtml = `<div class="p-3 text-red-500 text-xs text-center border border-red-200 rounded-lg bg-red-50 cursor-pointer" onclick="retryUpload('${m.id}')">
@@ -149,8 +148,7 @@ function renderBubble(m) {
     else if (m.type === 'image' && m.file_url) {
         mediaHtml = `<div class="media-container">
             <img src="${m.file_url}" class="bubble-media" loading="lazy" onclick="openFullScreenImage('${m.file_url}', 'image')"
-                 onload="this.parentElement.querySelector('.wa-spinner-overlay')?.remove()" 
-                 onerror="this.parentElement.innerHTML='<div class=\\'p-2 text-center text-xs text-gray-500\\'>Image not loaded. Tap to retry.</div>'; this.parentElement.onclick=()=>{this.src=m.file_url}">
+                 onload="this.parentElement.querySelector('.wa-spinner-overlay')?.remove()" onerror="this.parentElement.innerHTML='<div class=\\'p-2 text-center text-xs text-gray-500\\'>Image not loaded.</div>'">
             <div class="wa-spinner-overlay"><div class="wa-spinner"></div></div>
         </div>`;
     } 
@@ -167,51 +165,42 @@ function renderBubble(m) {
     const checkbox = selectionMode ? '<div class="select-checkbox"></div>' : '';
     const outerMetaHtml = (m.type === 'voice') ? '' : `<div class="bubble-meta">${metaHtml}</div>`;
 
-    return `
-        <div data-mid="${m.id}" data-type="${m.type || 'text'}" class="${isMe ? 'bubble-out' : 'bubble-in'} bubble${sel}${failed ? ' failed' : ''}">
-            ${checkbox}
-            ${mediaHtml}
-            ${showText ? `<p class="bubble-text">${escapeHtml(m.message)}</p>` : ''}
-            ${outerMetaHtml}
-        </div>`;
+    return `<div data-mid="${m.id}" data-type="${m.type || 'text'}" class="${isMe ? 'bubble-out' : 'bubble-in'} bubble${sel}${failed ? ' failed' : ''}">
+        ${checkbox} ${mediaHtml} ${showText ? `<p class="bubble-text">${escapeHtml(m.message)}</p>` : ''} ${outerMetaHtml}
+    </div>`;
 }
 
 function renderAll(arr) { const box = document.getElementById('chatBox'); box.innerHTML = arr.map(renderBubble).join(''); box.scrollTop = box.scrollHeight; }
 function appendBubble(m) { const box = document.getElementById('chatBox'); box.insertAdjacentHTML('beforeend', renderBubble(m)); box.scrollTop = box.scrollHeight; }
 
 // ================================================================
-//  RETRY LOGIC (Tap to Resend Fix)
+//  OPTIMISTIC SEND & RETRY LOGIC
 // ================================================================
 function retryUpload(tempId) {
     const p = pendingUploads[tempId];
-    if (!p) return alert('File data not found in memory. Please try sending again.');
-    
-    // UI ko wapas uploading state mein le jao
+    if (!p) return alert('File data lost. Please send again.');
     const b = document.querySelector(`[data-mid="${tempId}"]`);
-    if (b) {
-        b.outerHTML = renderBubble({ id: tempId, sender_phone: riderPhone, message: p.caption, type: p.type, file_url: null, status: 'uploading', _fileSize: p.file.size, created_at: new Date().toISOString() });
-    }
-    
-    // Upload shuru karo
+    if (b) b.outerHTML = renderBubble({ id: tempId, sender_phone: riderPhone, message: p.caption, type: p.type, file_url: p.localUrl, status: 'uploading', _fileSize: p.file.size, created_at: new Date().toISOString() });
+    let cache = readCache(); let idx = cache.findIndex(m => m.id === tempId);
+    if(idx > -1) { cache[idx].status = 'uploading'; writeCache(cache); }
     uploadAndSend(p.file, p.type, p.caption, tempId);
 }
 
 async function uploadAndSend(file, type, caption = '', existingId = null) {
     const tempId = existingId || 'tmp_' + Date.now();
-    pendingUploads[tempId] = { file, type, caption }; 
+    const localUrl = (type === 'image' || type === 'video') ? URL.createObjectURL(file) : null;
+    pendingUploads[tempId] = { file, type, caption, localUrl }; 
     
+    const tempMsg = { id: tempId, sender_phone: riderPhone, message: caption, type, file_url: localUrl, status: 'uploading', _fileSize: file.size, created_at: new Date().toISOString() };
+    if (!existingId) { appendBubble(tempMsg); addTempToCache(tempMsg); }
     showProgress(`Uploading...`, 0);
     
-    let retries = 3;
-    let success = false;
-    let url = null;
-
+    let retries = 3; let success = false; let url = null;
     while (retries > 0 && !success) {
         try {
             url = await uploadToR2WithProgress(file, { idFolder: orderId, mediaType: type, maxSizeMB: 25, onProgress: (p) => updateProgress(p) });
             success = true;
         } catch (e) {
-            console.warn('Upload attempt failed, retries left:', retries - 1);
             retries--;
             if (retries > 0) await new Promise(r => setTimeout(r, 2000));
         }
@@ -220,29 +209,30 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
     if (success) {
         updateProgress(100, 'Done'); setTimeout(hideProgress, 350);
         document.querySelector(`[data-mid="${tempId}"]`)?.remove();
+        removeTempFromCache(tempId);
         delete pendingUploads[tempId];
+        if (localUrl) URL.revokeObjectURL(localUrl);
         await sendUploadedMedia(type, url, caption);
     } else {
         hideProgress();
-        // Failed UI
         const b = document.querySelector(`[data-mid="${tempId}"]`);
-        if (b) {
-            b.outerHTML = renderBubble({ id: tempId, sender_phone: riderPhone, message: caption, type, file_url: null, status: 'failed', _fileSize: file.size, created_at: new Date().toISOString() });
-        }
+        if (b) b.outerHTML = renderBubble({ ...tempMsg, file_url: localUrl, status: 'failed' });
+        let cache = readCache(); let idx = cache.findIndex(m => m.id === tempId);
+        if(idx > -1) { cache[idx].status = 'failed'; writeCache(cache); }
     }
 }
 
 // ================================================================
-//  Load & Send
+//  Load, Send Text, Media
 // ================================================================
 async function loadMessages() {
     if (!orderId) return;
+    cleanCacheOnLoad();
     let cache = readCache();
     if (cache.length) renderAll(cache);
-    
     try {
         let q = _supabase.from('order_chats').select('*').eq('order_id', orderId).order('created_at', { ascending: true });
-        const since = lastTs(cache);
+        const since = lastTs(cache.filter(m => m.status !== 'uploading' && m.status !== 'failed'));
         if (since) q = q.gte('created_at', since); else q = q.limit(MAX_CACHE);
         const { data, error } = await q;
         if (error) throw error;
@@ -263,17 +253,18 @@ async function sendMsg(type, content = '', fUrl = null) {
     const inp = document.getElementById('msgInp'); const text = content || inp.value.trim();
     if (!text) return;
     const tempId = 'tmp_' + Date.now();
-    appendBubble({ id: tempId, sender_phone: riderPhone, message: text, type: 'text', file_url: null, status: 'uploading', created_at: new Date().toISOString() });
+    const tempMsg = { id: tempId, sender_phone: riderPhone, message: text, type: 'text', file_url: null, status: 'uploading', created_at: new Date().toISOString() };
+    appendBubble(tempMsg); addTempToCache(tempMsg);
     inp.value = ''; inp.style.height = '36px'; toggleButtons();
-    
     try {
         const { data, error } = await _supabase.from('order_chats').insert([{ order_id: orderId, sender_phone: riderPhone, message: text, type: 'text', file_url: null, status: 'sent' }]).select().single();
         if (error) throw error;
-        document.querySelector(`[data-mid="${tempId}"]`)?.remove();
+        document.querySelector(`[data-mid="${tempId}"]`)?.remove(); removeTempFromCache(tempId);
         const cache = readCache(); if (!cache.some(m => m.id === data.id)) { cache.push(data); writeCache(cache); appendBubble(data); }
     } catch (e) { 
-        const b = document.querySelector(`[data-mid="${tempId}"]`);
-        if(b) b.classList.add('failed'); 
+        const b = document.querySelector(`[data-mid="${tempId}"]`); if(b) b.classList.add('failed'); 
+        let cache = readCache(); let idx = cache.findIndex(m => m.id === tempId);
+        if(idx > -1) { cache[idx].status = 'failed'; writeCache(cache); }
     }
 }
 
@@ -286,111 +277,42 @@ async function sendUploadedMedia(type, url, messageText = '') {
 }
 
 // ================================================================
-//  Custom Audio Player (Waveform & Speed)
+//  Camera Function (FIXED)
 // ================================================================
-window.audioStates = {};
-
-function toggleAudio(btn, url) {
-    let audioData = window.audioStates[url];
-    if (!audioData) {
-        const container = btn.closest('.wa-voice-bubble');
-        const playBtn = btn;
-        const waveProgress = container.querySelector('.wa-waveform-progress');
-        const waveDot = container.querySelector('.wa-waveform-dot');
-        const durationSpan = container.querySelector('.wa-voice-duration');
-        
-        playBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>';
-        
-        const audio = new Audio(url);
-        audioData = { audio, playBtn, waveProgress, waveDot, durationSpan, container };
-        window.audioStates[url] = audioData;
-
-        audio.addEventListener('canplay', () => {
-            playBtn.innerHTML = '<i class="fas fa-pause"></i>';
-            container.classList.add('playing');
-            audio.play();
-        });
-
-        audio.addEventListener('pause', () => {
-            playBtn.innerHTML = '<i class="fas fa-play"></i>';
-            container.classList.remove('playing');
-        });
-
-        audio.addEventListener('ended', () => {
-            playBtn.innerHTML = '<i class="fas fa-play"></i>';
-            container.classList.remove('playing');
-            waveProgress.style.width = '0%';
-            waveDot.style.left = '0%';
-        });
-
-        audio.addEventListener('timeupdate', () => {
-            if (audio.duration && isFinite(audio.duration)) {
-                const pct = (audio.currentTime / audio.duration) * 100;
-                waveProgress.style.width = pct + '%';
-                waveDot.style.left = pct + '%';
-            }
-        });
-
-        audio.addEventListener('loadedmetadata', () => {
-            let dur = audio.duration;
-            if (!isFinite(dur) || isNaN(dur)) dur = 0;
-            const m = Math.floor(dur / 60);
-            const s = Math.floor(dur % 60);
-            durationSpan.textContent = `${m}:${s.toString().padStart(2, '0')}`;
-        });
-
-        // Infinity Fix
-        if (audio.duration === Infinity || isNaN(audio.duration)) {
-            audio.currentTime = 1e101;
-            audio.ontimeupdate = () => {
-                audio.ontimeupdate = null;
-                audio.currentTime = 0;
-                audio.dispatchEvent(new Event('loadedmetadata'));
-            };
-        }
-    } else {
-        const { audio, playBtn, container } = audioData;
-        if (audio.paused) {
-            audio.play();
-            playBtn.innerHTML = '<i class="fas fa-pause"></i>';
-            container.classList.add('playing');
-        } else {
-            audio.pause();
-            playBtn.innerHTML = '<i class="fas fa-play"></i>';
-            container.classList.remove('playing');
-        }
+async function openCamera() {
+    document.getElementById('attachMenu').classList.add('hidden');
+    try {
+        if (cameraStream) cameraStream.getTracks().forEach(t => t.stop());
+        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: cameraFacing }, audio: false });
+        document.getElementById('cameraVideo').srcObject = cameraStream;
+        document.getElementById('cameraModal').classList.remove('hidden');
+    } catch (e) { 
+        document.getElementById('alertMsg').innerText = "Camera error: " + e.message + ". Please ensure you are using HTTPS and have granted permissions.";
+        document.getElementById('chatAlertModal').classList.remove('hidden'); 
     }
 }
-
-function seekAudio(e, url) {
-    e.stopPropagation();
-    const audioData = window.audioStates[url];
-    if (!audioData) return;
-    const { audio, waveProgress, waveDot } = audioData;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const p = e.touches ? e.touches[0] : e;
-    const x = p.clientX - rect.left;
-    const pct = Math.max(0, Math.min(1, x / rect.width));
-    
-    if (audio.duration && isFinite(audio.duration)) {
-        audio.currentTime = pct * audio.duration;
-        waveProgress.style.width = (pct * 100) + '%';
-        waveDot.style.left = (pct * 100) + '%';
-    }
+function closeCamera() { 
+    if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; } 
+    document.getElementById('cameraModal').classList.add('hidden'); 
 }
-
-function toggleSpeed(btn, url) {
-    const audioData = window.audioStates[url];
-    if (!audioData) return;
-    const { audio } = audioData;
-    let speed = parseFloat(btn.textContent);
-    speed = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1;
-    audio.playbackRate = speed;
-    btn.textContent = speed + 'x';
+function switchCamera() { 
+    cameraFacing = cameraFacing === 'environment' ? 'user' : 'environment'; 
+    openCamera(); 
+}
+function capturePhoto() {
+    const v = document.getElementById('cameraVideo'); 
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight; 
+    c.getContext('2d').drawImage(v, 0, 0);
+    c.toBlob(blob => { 
+        const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' }); 
+        closeCamera(); 
+        openImagePreview(file); 
+    }, 'image/jpeg', 0.92);
 }
 
 // ================================================================
-//  Rest of the functions (Preview, Editor, Crop, Back button, etc.)
+//  Preview, Editor & Crop
 // ================================================================
 function handleFilePick(input) {
     const files = Array.from(input.files); input.value = '';
@@ -400,6 +322,7 @@ function handleFilePick(input) {
     if (type === 'image') { openImagePreview(file); }
     else { uploadAndSend(file, type); }
 }
+
 function openImagePreview(file) {
     previewFile = file;
     document.getElementById('previewImg').src = URL.createObjectURL(file);
@@ -418,25 +341,174 @@ function sendFromPreview() {
     closeImagePreview();
     uploadAndSend(file, 'image', caption);
 }
+
 function openFullScreenImage(url, type) {
     activeMediaUrl = url; activeMediaType = type;
     document.getElementById('fullScreenImage').src = url;
     document.getElementById('imageViewerModal').classList.remove('hidden');
     history.pushState({ modal: 'viewer' }, '');
 }
+
+function openEditorFromViewer() {
+    if (!activeMediaUrl) return;
+    fetch(activeMediaUrl).then(res => res.blob()).then(blob => {
+        const file = new File([blob], 'edit.jpg', { type: blob.type });
+        document.getElementById('imageViewerModal').classList.add('hidden');
+        openEditorForFile(file);
+        history.pushState({ modal: 'editor' }, '');
+    });
+}
+function openEditorForPreview() {
+    if (!previewFile) return;
+    document.getElementById('imagePreviewModal').classList.add('hidden');
+    openEditorForFile(previewFile);
+    history.pushState({ modal: 'editor' }, '');
+}
+function openEditorForFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+            const canvas = document.getElementById('editorCanvas');
+            const r = Math.min(window.innerWidth / img.width, (window.innerHeight - 150) / img.height, 1);
+            canvas.width = Math.round(img.width * r); canvas.height = Math.round(img.height * r);
+            const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            editorState = { canvas, ctx, img, file, tool: 'pen', color: '#25d366', lineWidth: 5, drawing: false, startX: 0, startY: 0, history: [ctx.getImageData(0, 0, canvas.width, canvas.height)] };
+            document.getElementById('imageEditor').classList.remove('hidden');
+            document.getElementById('colorPicker').value = '#25d366';
+            document.getElementById('brushSize').value = 5;
+            setEditorTool('pen');
+            attachEditorEvents();
+        }; img.src = e.target.result;
+    }; reader.readAsDataURL(file);
+}
+function setEditorTool(tool) {
+    editorState.tool = tool;
+    document.getElementById('toolPen').classList.toggle('bg-white/20', tool === 'pen');
+    document.getElementById('toolText').classList.toggle('bg-white/20', tool === 'text');
+}
+function closeEditor() { document.getElementById('imageEditor').classList.add('hidden'); }
+function saveEditorAndPreview() {
+    editorState.canvas.toBlob(blob => {
+        const file = new File([blob], 'edited.jpg', { type: 'image/jpeg' });
+        document.getElementById('imageEditor').classList.add('hidden');
+        openImagePreview(file);
+    }, 'image/jpeg', 0.9);
+}
+function attachEditorEvents() {
+    const canvas = editorState.canvas; 
+    if (canvas._attached) return; canvas._attached = true;
+    document.getElementById('colorPicker').oninput = (e) => editorState.color = e.target.value;
+    document.getElementById('brushSize').oninput = (e) => editorState.lineWidth = parseInt(e.target.value);
+    const getPos = e => { const r = canvas.getBoundingClientRect(); const p = e.touches ? e.touches[0] : e.changedTouches ? e.changedTouches[0] : e; return { x: (p.clientX - r.left) * (canvas.width / r.width), y: (p.clientY - r.top) * (canvas.height / r.height) }; };
+    const start = e => { 
+        e.preventDefault(); const pos = getPos(e); editorState.drawing = true; editorState.startX = pos.x; editorState.startY = pos.y; 
+        editorState.history.push(editorState.ctx.getImageData(0,0,canvas.width,canvas.height)); if(editorState.history.length>30) editorState.history.shift(); 
+        if(editorState.tool==='text'){ const t = prompt('Enter text:'); if(t){ const ctx=editorState.ctx; ctx.font='bold 24px sans-serif'; ctx.fillStyle=editorState.color; ctx.fillText(t,pos.x,pos.y); } editorState.drawing=false; return; } 
+        if(editorState.tool==='pen'){ const ctx=editorState.ctx; ctx.beginPath(); ctx.moveTo(pos.x,pos.y); ctx.strokeStyle=editorState.color; ctx.lineWidth=editorState.lineWidth; ctx.lineCap='round'; ctx.lineJoin='round'; } 
+    };
+    const move = e => { if(!editorState.drawing) return; e.preventDefault(); const pos=getPos(e); if(editorState.tool==='pen'){ editorState.ctx.lineTo(pos.x,pos.y); editorState.ctx.stroke(); } };
+    const end = () => { editorState.drawing = false; };
+    canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); canvas.addEventListener('mouseup', end); canvas.addEventListener('mouseleave', end);
+    canvas.addEventListener('touchstart', start, {passive:false}); canvas.addEventListener('touchmove', move, {passive:false}); canvas.addEventListener('touchend', end);
+}
+function undoDraw() { if(editorState.history.length>1){ editorState.history.pop(); editorState.ctx.putImageData(editorState.history[editorState.history.length-1],0,0); } }
+function clearDraw() { const { ctx, canvas, img } = editorState; ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)]; }
+
+// Crop
+function openCropFromViewer() {
+    if (!activeMediaUrl) return;
+    fetch(activeMediaUrl).then(res => res.blob()).then(blob => {
+        const file = new File([blob], 'crop.jpg', { type: blob.type });
+        const reader = new FileReader();
+        reader.onload = e => {
+            document.getElementById('imageViewerModal').classList.add('hidden');
+            const img = document.getElementById('cropImage');
+            img.src = e.target.result;
+            document.getElementById('cropModal').classList.remove('hidden');
+            setTimeout(() => {
+                const overlay = document.getElementById('cropOverlay');
+                const imgRect = img.getBoundingClientRect();
+                const minSize = Math.min(imgRect.width, imgRect.height) * 0.5;
+                overlay.style.width = minSize + 'px'; overlay.style.height = minSize + 'px';
+                overlay.style.left = ((imgRect.width - minSize) / 2) + 'px'; overlay.style.top = ((imgRect.height - minSize) / 2) + 'px';
+                overlay.style.display = 'block';
+            }, 100);
+            history.pushState({ modal: 'crop' }, '');
+            setupCropDrag();
+        }; reader.readAsDataURL(file);
+    });
+}
+function closeCrop() { document.getElementById('cropModal').classList.add('hidden'); }
+function setupCropDrag() {
+    const overlay = document.getElementById('cropOverlay');
+    let startX, startY, startLeft, startTop;
+    const dragStart = (e) => {
+        e.preventDefault(); const p = e.touches ? e.touches[0] : e;
+        startX = p.clientX; startY = p.clientY;
+        startLeft = parseInt(overlay.style.left) || 0; startTop = parseInt(overlay.style.top) || 0;
+        document.addEventListener('mousemove', dragMove); document.addEventListener('mouseup', dragEnd);
+        document.addEventListener('touchmove', dragMove, {passive: false}); document.addEventListener('touchend', dragEnd);
+    };
+    const dragMove = (e) => {
+        e.preventDefault(); const p = e.touches ? e.touches[0] : e;
+        const dx = p.clientX - startX; const dy = p.clientY - startY;
+        const imgRect = document.getElementById('cropImage').getBoundingClientRect();
+        const boxW = overlay.offsetWidth; const boxH = overlay.offsetHeight;
+        let newLeft = startLeft + dx; let newTop = startTop + dy;
+        if (newLeft < 0) newLeft = 0; if (newTop < 0) newTop = 0;
+        if (newLeft + boxW > imgRect.width) newLeft = imgRect.width - boxW;
+        if (newTop + boxH > imgRect.height) newTop = imgRect.height - boxH;
+        overlay.style.left = newLeft + 'px'; overlay.style.top = newTop + 'px';
+    };
+    const dragEnd = () => {
+        document.removeEventListener('mousemove', dragMove); document.removeEventListener('mouseup', dragEnd);
+        document.removeEventListener('touchmove', dragMove); document.removeEventListener('touchend', dragEnd);
+    };
+    overlay.onmousedown = dragStart; overlay.ontouchstart = dragStart;
+}
+function saveCrop() {
+    const img = document.getElementById('cropImage'); const overlay = document.getElementById('cropOverlay');
+    const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d');
+    const imgRect = img.getBoundingClientRect(); const boxRect = overlay.getBoundingClientRect();
+    const scaleX = img.naturalWidth / imgRect.width; const scaleY = img.naturalHeight / imgRect.height;
+    const cropX = (boxRect.left - imgRect.left) * scaleX; const cropY = (boxRect.top - imgRect.top) * scaleY;
+    const cropW = boxRect.width * scaleX; const cropH = boxRect.height * scaleY;
+    canvas.width = cropW; canvas.height = cropH;
+    ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+    canvas.toBlob(blob => {
+        const file = new File([blob], 'cropped.jpg', { type: 'image/jpeg' });
+        closeCrop(); openImagePreview(file);
+    }, 'image/jpeg', 0.9);
+}
+
+// ================================================================
+//  History Back Button
+// ================================================================
 window.addEventListener('popstate', (e) => {
-    if (!document.getElementById('imageEditor').classList.contains('hidden')) {
-        closeEditor(); if (activeMediaUrl) document.getElementById('imageViewerModal').classList.remove('hidden');
-    } else if (!document.getElementById('cropModal').classList.contains('hidden')) {
-        closeCrop(); if (activeMediaUrl) document.getElementById('imageViewerModal').classList.remove('hidden');
-    } else if (!document.getElementById('imageViewerModal').classList.contains('hidden')) {
-        document.getElementById('imageViewerModal').classList.add('hidden'); activeMediaUrl = null;
-    } else if (!document.getElementById('imagePreviewModal').classList.contains('hidden')) {
-        closeImagePreview();
-    }
+    if (!document.getElementById('imageEditor').classList.contains('hidden')) { closeEditor(); if (activeMediaUrl) document.getElementById('imageViewerModal').classList.remove('hidden'); }
+    else if (!document.getElementById('cropModal').classList.contains('hidden')) { closeCrop(); if (activeMediaUrl) document.getElementById('imageViewerModal').classList.remove('hidden'); }
+    else if (!document.getElementById('imageViewerModal').classList.contains('hidden')) { document.getElementById('imageViewerModal').classList.add('hidden'); activeMediaUrl = null; }
+    else if (!document.getElementById('imagePreviewModal').classList.contains('hidden')) { closeImagePreview(); }
 });
 
-// Voice Recording Logic (Keep as is)
+async function downloadMedia() {
+    if (!activeMediaUrl) return;
+    try { const r = await fetch(activeMediaUrl); const b = await r.blob(); const l = document.createElement('a'); l.href = URL.createObjectURL(b); l.download = `FR_${Date.now()}.jpg`; l.click(); }
+    catch (e) { alert('Download failed. Check network.'); }
+}
+async function shareMedia() {
+    if (!activeMediaUrl) return;
+    try { const r = await fetch(activeMediaUrl); const b = await r.blob(); const f = new File([b], 'image.jpg', { type: b.type }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); } else { alert('Share not supported'); } }
+    catch (e) { console.log(e); }
+}
+async function shareDirect(url, filename) {
+    try { const r = await fetch(url); const b = await r.blob(); const f = new File([b], filename, { type: b.type }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); } else { window.open(url, '_blank'); } } catch(e) { window.open(url, '_blank'); }
+}
+
+// ================================================================
+//  Voice Recording & Audio Player
+// ================================================================
 async function startVoiceRecord() {
     if (!mediaRecorder || mediaRecorder.state === 'inactive') {
         try {
@@ -452,11 +524,22 @@ async function startVoiceRecord() {
             recordingStart = Date.now();
             const upd = () => { const s = Math.floor((Date.now() - recordingStart) / 1000); document.getElementById('recordingTime').innerText = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
             upd(); recordingTimer = setInterval(upd, 500);
-        } catch (e) { document.getElementById('chatAlertModal').classList.remove('hidden'); }
+        } catch (e) { document.getElementById('alertMsg').innerText = "Mic error: " + e.message; document.getElementById('chatAlertModal').classList.remove('hidden'); }
     }
 }
-function togglePauseRecording() { /* same as before */ }
-function cancelRecording() { /* same as before */ }
+function togglePauseRecording() {
+    if (!mediaRecorder) return;
+    if (isPaused) {
+        mediaRecorder.resume(); recordingStart = Date.now() - (parseInt(document.getElementById('recordingTime').innerText.split(':')[0])*60000 + parseInt(document.getElementById('recordingTime').innerText.split(':')[1])*1000);
+        recordingTimer = setInterval(() => { const s = Math.floor((Date.now() - recordingStart) / 1000); document.getElementById('recordingTime').innerText = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, 500);
+        document.getElementById('pauseBtn').innerHTML = '<i class="fas fa-pause"></i>';
+    } else { mediaRecorder.pause(); clearInterval(recordingTimer); document.getElementById('pauseBtn').innerHTML = '<i class="fas fa-play"></i>'; }
+    isPaused = !isPaused;
+}
+function cancelRecording() {
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') { mediaRecorder.onstop = null; mediaRecorder.stop(); mediaRecorder.stream.getTracks().forEach(t => t.stop()); }
+    clearInterval(recordingTimer); document.getElementById('recordingBar').classList.add('hidden'); document.getElementById('mainFooter').classList.remove('hidden');
+}
 function stopAndSendRecording() {
     if (!mediaRecorder) return;
     clearInterval(recordingTimer);
@@ -466,32 +549,70 @@ function stopAndSendRecording() {
         const file = new File([blob], `voice_${Date.now()}.m4a`, { type: 'audio/mp4' });
         document.getElementById('recordingBar').classList.add('hidden');
         document.getElementById('mainFooter').classList.remove('hidden');
-        
-        // Add uploading bubble immediately
-        const tempId = 'tmp_' + Date.now();
-        pendingUploads[tempId] = { file, type: 'voice', caption: '' };
-        appendBubble({ id: tempId, sender_phone: riderPhone, message: '', type: 'voice', file_url: null, status: 'uploading', _fileSize: file.size, created_at: new Date().toISOString() });
-        
-        await uploadAndSend(file, 'voice', '', tempId);
+        await uploadAndSend(file, 'voice');
     };
     mediaRecorder.stop();
 }
 
-// Misc (Camera, Edit, Delete, etc.)
-async function openCamera() { /* same */ }
-function closeCamera() { /* same */ }
-function switchCamera() { /* same */ }
-function capturePhoto() { /* same */ }
-function showMsgActions(id, canEdit) { /* same */ }
-function closeActionSheet() { /* same */ }
-function editMessage() { /* same */ }
-function deleteOne() { /* same */ }
-function startSelection() { /* same */ }
-function cancelSelection() { /* same */ }
-function updateSelectionUI() { /* same */ }
-function deleteSelected() { /* same */ }
-function showConfirm(t, x, cb) { /* same */ }
-function closeConfirm() { /* same */ }
+window.audioStates = {};
+function toggleAudio(btn, url) {
+    let audioData = window.audioStates[url];
+    if (!audioData) {
+        const container = btn.closest('.wa-voice-bubble'); const playBtn = btn;
+        const waveProgress = container.querySelector('.wa-waveform-progress'); const waveDot = container.querySelector('.wa-waveform-dot');
+        const durationSpan = container.querySelector('.wa-voice-duration');
+        playBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>';
+        const audio = new Audio(url);
+        audioData = { audio, playBtn, waveProgress, waveDot, durationSpan, container };
+        window.audioStates[url] = audioData;
+        audio.addEventListener('canplay', () => { playBtn.innerHTML = '<i class="fas fa-pause"></i>'; container.classList.add('playing'); audio.play(); });
+        audio.addEventListener('pause', () => { playBtn.innerHTML = '<i class="fas fa-play"></i>'; container.classList.remove('playing'); });
+        audio.addEventListener('ended', () => { playBtn.innerHTML = '<i class="fas fa-play"></i>'; container.classList.remove('playing'); waveProgress.style.width = '0%'; waveDot.style.left = '0%'; });
+        audio.addEventListener('timeupdate', () => { if (audio.duration && isFinite(audio.duration)) { const pct = (audio.currentTime / audio.duration) * 100; waveProgress.style.width = pct + '%'; waveDot.style.left = pct + '%'; } });
+        audio.addEventListener('loadedmetadata', () => { let dur = audio.duration; if (!isFinite(dur) || isNaN(dur)) dur = 0; const m = Math.floor(dur / 60); const s = Math.floor(dur % 60); durationSpan.textContent = `${m}:${s.toString().padStart(2, '0')}`; });
+        if (audio.duration === Infinity || isNaN(audio.duration)) { audio.currentTime = 1e101; audio.ontimeupdate = () => { audio.ontimeupdate = null; audio.currentTime = 0; audio.dispatchEvent(new Event('loadedmetadata')); }; }
+    } else {
+        const { audio, playBtn, container } = audioData;
+        if (audio.paused) { audio.play(); playBtn.innerHTML = '<i class="fas fa-pause"></i>'; container.classList.add('playing'); }
+        else { audio.pause(); playBtn.innerHTML = '<i class="fas fa-play"></i>'; container.classList.remove('playing'); }
+    }
+}
+function seekAudio(e, url) {
+    e.stopPropagation(); const audioData = window.audioStates[url]; if (!audioData) return;
+    const { audio, waveProgress, waveDot } = audioData; const rect = e.currentTarget.getBoundingClientRect();
+    const p = e.touches ? e.touches[0] : e; const x = p.clientX - rect.left; const pct = Math.max(0, Math.min(1, x / rect.width));
+    if (audio.duration && isFinite(audio.duration)) { audio.currentTime = pct * audio.duration; waveProgress.style.width = (pct * 100) + '%'; waveDot.style.left = (pct * 100) + '%'; }
+}
+function toggleSpeed(btn, url) {
+    const audioData = window.audioStates[url]; if (!audioData) return;
+    const { audio } = audioData; let speed = parseFloat(btn.textContent);
+    speed = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1;
+    audio.playbackRate = speed; btn.textContent = speed + 'x';
+}
+
+// ================================================================
+//  Misc
+// ================================================================
+function showMsgActions(id, canEdit) { pendingMsgId = id; document.getElementById('actEdit').style.display = canEdit ? 'flex' : 'none'; document.getElementById('msgActionSheet').classList.remove('hidden'); }
+function closeActionSheet() { document.getElementById('msgActionSheet').classList.add('hidden'); pendingMsgId = null; }
+function editMessage() {
+    const id = pendingMsgId; closeActionSheet(); const cache = readCache(); const msg = cache.find(m => m.id === id); if (!msg) return;
+    const newText = prompt('Edit message:', msg.message); if (newText === null || !newText.trim() || newText.trim() === msg.message) return;
+    (async () => { const { data } = await _supabase.from('order_chats').update({ message: newText.trim() }).eq('id', id).select().single(); const i = cache.findIndex(m => m.id === id); if(i>=0){cache[i]=data; writeCache(cache); document.querySelector(`[data-mid="${id}"]`).outerHTML = renderBubble(data);} })();
+}
+function deleteOne() {
+    const id = pendingMsgId; closeActionSheet();
+    showConfirm('Delete message?', 'This will remove it.', async () => { await _supabase.from('order_chats').delete().eq('id', id); writeCache(readCache().filter(m => m.id !== id)); document.querySelector(`[data-mid="${id}"]`)?.remove(); });
+}
+function startSelection() { selectionMode = true; selectedIds.clear(); if(pendingMsgId) selectedIds.add(pendingMsgId); closeActionSheet(); document.getElementById('selectionBar').classList.remove('hidden'); document.getElementById('headerInfo').style.display = 'none'; updateSelectionUI(); renderAll(readCache()); }
+function cancelSelection() { selectionMode = false; selectedIds.clear(); document.getElementById('selectionBar').classList.add('hidden'); document.getElementById('headerInfo').style.display = ''; renderAll(readCache()); }
+function updateSelectionUI() { document.getElementById('selectionCount').textContent = selectedIds.size + ' selected'; }
+function deleteSelected() {
+    if(!selectedIds.size) return; const ids = Array.from(selectedIds);
+    showConfirm(`Delete ${ids.length} message(s)?`, 'Remove them?', async () => { await _supabase.from('order_chats').delete().in('id', ids); writeCache(readCache().filter(m => !selectedIds.has(m.id))); ids.forEach(id => document.querySelector(`[data-mid="${id}"]`)?.remove()); cancelSelection(); });
+}
+function showConfirm(t, x, cb) { document.getElementById('confirmTitle').textContent = t; document.getElementById('confirmText').textContent = x; confirmCb = cb; document.getElementById('confirmModal').classList.remove('hidden'); }
+function closeConfirm() { document.getElementById('confirmModal').classList.add('hidden'); confirmCb = null; }
 document.getElementById('confirmOkBtn').onclick = () => { document.getElementById('confirmModal').classList.add('hidden'); if(confirmCb) confirmCb(); };
 
 document.getElementById('chatBox').addEventListener('click', e => {
@@ -500,13 +621,11 @@ document.getElementById('chatBox').addEventListener('click', e => {
 });
 let pressTimer = null;
 function startPress(e) { 
-    const bubble = e.target.closest('[data-mid]'); 
-    if (!bubble || selectionMode) return; 
+    const bubble = e.target.closest('[data-mid]'); if (!bubble || selectionMode) return; 
     pressTimer = setTimeout(() => { 
-        const id = bubble.dataset.mid; 
-        const msg = readCache().find(m => m.id === id); 
+        const id = bubble.dataset.mid; const msg = readCache().find(m => m.id === id); 
         if (msg) { showMsgActions(id, msg.sender_phone === riderPhone && msg.type === 'text'); } 
-        else { if (confirm('Delete this message?')) { bubble.remove(); delete pendingUploads[id]; } }
+        else { if (confirm('Delete this message?')) { bubble.remove(); delete pendingUploads[id]; removeTempFromCache(id); } }
     }, 550); 
 }
 document.getElementById('chatBox').addEventListener('touchstart', startPress);
@@ -516,7 +635,7 @@ document.getElementById('chatBox').addEventListener('contextmenu', e => {
     const bubble = e.target.closest('[data-mid]'); if (!bubble || selectionMode) return; e.preventDefault();
     const id = bubble.dataset.mid; const msg = readCache().find(m => m.id === id); 
     if(msg) { showMsgActions(id, msg.sender_phone === riderPhone && msg.type === 'text'); } 
-    else { if (confirm('Delete this message?')) { bubble.remove(); delete pendingUploads[id]; } }
+    else { if (confirm('Delete this message?')) { bubble.remove(); delete pendingUploads[id]; removeTempFromCache(id); } }
 });
 
 _supabase.channel('rider-chat').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` }, p => { const m = p.new; const cache = readCache(); if (!cache.some(x => x.id === m.id)) { cache.push(m); writeCache(cache); appendBubble(m); } }).on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` }, p => { const m = p.new; const cache = readCache(); const i = cache.findIndex(x => x.id === m.id); if (i >= 0) { cache[i] = { ...cache[i], ...m }; writeCache(cache); const el = document.querySelector(`[data-mid="${m.id}"]`); if (el) el.outerHTML = renderBubble(cache[i]); } }).on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` }, p => { const id = p.old.id; writeCache(readCache().filter(m => m.id !== id)); document.querySelector(`[data-mid="${id}"]`)?.remove(); }).subscribe();
