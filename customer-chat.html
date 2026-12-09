@@ -88,8 +88,10 @@
             <button onclick="history.back()" class="text-2xl"><i class="fas fa-times"></i></button>
             <button onclick="openEditorForPreview()" class="text-xl"><i class="fas fa-pen"></i></button>
         </div>
-        <div class="flex-1 flex items-center justify-center overflow-hidden p-2">
+                <div class="flex-1 flex items-center justify-center overflow-hidden p-2">
             <img id="previewImg" class="max-w-full max-h-full object-contain">
+            <!-- Ye line add karein -->
+            <div id="docPreviewImg" class="hidden w-full h-full flex items-center justify-center"></div>
         </div>
         <div class="p-4 bg-[#1f2c34] flex items-center gap-2">
             <input type="text" id="captionInput" placeholder="Add a caption..." class="flex-1 bg-[#2a3942] text-white rounded-full px-4 py-3 outline-none text-sm">
