@@ -12,18 +12,6 @@
 </head>
 <body class="fixed inset-0 flex flex-col overflow-hidden bg-[#e5ddd5]">
 
-    <!-- Top Upload Progress -->
-    <div id="topProgress" class="top-progress hidden">
-        <div class="top-progress-inner">
-            <div class="top-progress-icon"><i class="fas fa-cloud-upload-alt"></i></div>
-            <div class="top-progress-body">
-                <p id="topProgressLabel" class="top-progress-label">Uploading...</p>
-                <div class="top-progress-track"><div id="topProgressBar" class="top-progress-bar" style="width:0%"></div></div>
-            </div>
-            <button onclick="hideProgress()" class="top-progress-close"><i class="fas fa-times"></i></button>
-        </div>
-    </div>
-
     <!-- Header -->
     <header class="bg-[#075e54] p-4 text-white flex items-center shadow-md shrink-0 z-10">
         <i class="fas fa-arrow-left mr-4 cursor-pointer text-lg" onclick="selectionMode ? cancelSelection() : history.back()"></i>
@@ -116,7 +104,6 @@
                 <button onclick="downloadMedia()" class="text-xl"><i class="fas fa-download"></i></button>
                 <button onclick="shareMedia()" class="text-xl"><i class="fas fa-share-alt"></i></button>
                 <button onclick="openEditorFromViewer()" class="text-xl"><i class="fas fa-pen"></i></button>
-                <button onclick="openCropFromViewer()" class="text-xl"><i class="fas fa-crop-alt"></i></button>
             </div>
         </div>
         <div class="flex-1 flex items-center justify-center overflow-hidden" onclick="if(event.target===this)closeFullScreenImage()">
@@ -124,40 +111,31 @@
         </div>
     </div>
 
-    <!-- Crop Modal -->
-    <div id="cropModal" class="modal-overlay hidden bg-black flex flex-col" style="z-index: 1010;">
-        <div class="w-full p-4 flex justify-between items-center text-white">
-            <button onclick="closeCrop()" class="text-md px-4 py-2 rounded-full bg-white/10">Cancel</button>
-            <button onclick="saveCrop()" class="text-md px-4 py-2 rounded-full bg-[#00a884] font-bold">Done</button>
-        </div>
-        <div class="flex-1 flex items-center justify-center overflow-hidden relative">
-            <img id="cropImage" class="max-w-full max-h-full object-contain">
-            <div id="cropOverlay" class="absolute border-2 border-white/50" style="display: none;">
-                <div class="crop-grid-line h-line-1"></div>
-                <div class="crop-grid-line h-line-2"></div>
-                <div class="crop-grid-line v-line-1"></div>
-                <div class="crop-grid-line v-line-2"></div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Image Editor Modal -->
+    <!-- Image Editor Modal (WITH CROP) -->
     <div id="imageEditor" class="modal-overlay hidden bg-[#111] flex flex-col" style="z-index: 1020;">
         <div class="w-full p-4 flex justify-between items-center text-white">
             <button onclick="closeEditor()" class="text-md px-4 py-2 rounded-full bg-white/10">Cancel</button>
             <button onclick="saveEditorAndPreview()" class="text-md px-4 py-2 rounded-full bg-[#00a884] font-bold">Done</button>
         </div>
-        <div class="flex-1 flex items-center justify-center overflow-hidden p-2 relative">
+        <div class="flex-1 flex items-center justify-center overflow-hidden p-2 relative" id="editorContainer">
             <canvas id="editorCanvas" class="max-w-full max-h-full object-contain"></canvas>
+            <!-- Crop Overlay inside Editor -->
+            <div id="editorCropOverlay" class="absolute border-2 border-white pointer-events-none hidden" style="box-shadow: 0 0 0 9999px rgba(0,0,0,0.6);">
+                <div class="crop-grid-line h-line-1"></div>
+                <div class="crop-grid-line h-line-2"></div>
+                <div class="crop-grid-line v-line-1"></div>
+                <div class="crop-grid-line v-line-2"></div>
+            </div>
             <div class="absolute right-2 top-10 bottom-10 w-10 flex flex-col items-center justify-center gap-2">
                 <input type="color" id="colorPicker" value="#25d366" class="w-8 h-8 rounded-full overflow-hidden border-0 p-0 cursor-pointer">
                 <input type="range" id="brushSize" min="2" max="20" value="5" class="h-32 -rotate-90 w-8 accent-[#00a884]">
             </div>
         </div>
-        <div class="w-full p-4 bg-black flex justify-around items-center text-white text-2xl border-t border-white/10">
+        <div class="w-full p-4 bg-black flex justify-around items-center text-white text-xl border-t border-white/10">
             <button onclick="undoDraw()" class="p-3"><i class="fas fa-undo"></i></button>
             <button onclick="setEditorTool('pen')" id="toolPen" class="p-3 bg-white/20 rounded-full"><i class="fas fa-pen"></i></button>
             <button onclick="setEditorTool('text')" id="toolText" class="p-3"><i class="fas fa-font"></i></button>
+            <button onclick="setEditorTool('crop')" id="toolCrop" class="p-3"><i class="fas fa-crop-alt"></i></button>
             <button onclick="clearDraw()" class="p-3"><i class="fas fa-trash"></i></button>
         </div>
     </div>
