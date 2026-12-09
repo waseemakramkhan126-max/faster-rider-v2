@@ -32,10 +32,57 @@ let activeMediaType = null;
 let editorState = { 
     canvas: null, ctx: null, img: null, file: null, tool: 'pen', color: '#25d366', lineWidth: 5, 
     drawing: false, startX: 0, startY: 0, history: [],
-    isCropping: false, cropBox: {x: 0, y: 0, w: 100, h: 100} // Default, overridden on load
+    isCropping: false, cropBox: {x: 0, y: 0, w: 100, h: 100} 
 };
 
-// Cache & LocalStorage
+// ================================================================
+//  📁 IndexedDB (Local File Cache - Saves Data like WhatsApp)
+// ================================================================
+const DB_NAME = 'FasterRiderMedia';
+const DB_STORE = 'files';
+let dbPromise = null;
+
+function getDB() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = e => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
+        };
+        req.onsuccess = e => resolve(e.target.result);
+        req.onerror = e => reject(e.target.error);
+    });
+    return dbPromise;
+}
+
+async function saveBlobToDB(url, blob) {
+    try {
+        const db = await getDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readwrite');
+            tx.objectStore(DB_STORE).put(blob, url);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+    } catch (e) { console.warn('DB save failed', e); }
+}
+
+async function getBlobFromDB(url) {
+    try {
+        const db = await getDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(DB_STORE, 'readonly');
+            const req = tx.objectStore(DB_STORE).get(url);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => reject(req.error);
+        });
+    } catch (e) { return null; }
+}
+
+// ================================================================
+//  Cache & LocalStorage
+// ================================================================
 const CACHE_KEY = 'chat_cache_' + orderId;
 const MAX_CACHE = 200;
 function readCache() { try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || []; } catch { return []; } }
@@ -70,7 +117,10 @@ async function uploadToR2WithProgress(file, opts = {}) {
     const tick = setInterval(() => { if (realP !== null) { onProgress(realP); return; } onProgress(Math.min(92, ((Date.now() - started) / estMs) * 92)); }, 200);
     try {
         const url = await uploadToR2(file, 'chat-media', { idFolder: opts.idFolder, mediaType: opts.mediaType, maxSizeMB: opts.maxSizeMB, onProgress: (p) => { if (typeof p === 'number') realP = p; else if (p && typeof p.percent === 'number') realP = p.percent; } });
-        clearInterval(tick); onProgress(100); return url;
+        clearInterval(tick); onProgress(100); 
+        // 💾 Save to Local IndexedDB for instant future sharing
+        saveBlobToDB(url, file);
+        return url;
     } catch (e) { clearInterval(tick); throw e; }
 }
 
@@ -159,7 +209,6 @@ function renderBubble(m) {
         </div>`;
     } 
     else if (m.type === 'document' && m.file_url) {
-        // Document now opens in Preview
         mediaHtml = `<a href="javascript:void(0)" onclick="openDocumentPreview('${m.file_url}', '${escapeHtml(m.message || 'document')}')" class="doc-link"><i class="fas fa-file"></i><span>${escapeHtml(m.message || 'Document')}</span></a>`;
     }
 
@@ -175,7 +224,7 @@ function renderAll(arr) { const box = document.getElementById('chatBox'); box.in
 function appendBubble(m) { const box = document.getElementById('chatBox'); box.insertAdjacentHTML('beforeend', renderBubble(m)); box.scrollTop = box.scrollHeight; }
 
 // ================================================================
-//  UPLOAD & RETRY (No Blink)
+//  UPLOAD & RETRY
 // ================================================================
 function retryUpload(tempId) {
     const p = pendingUploads[tempId];
@@ -334,7 +383,7 @@ function capturePhoto() {
 }
 
 // ================================================================
-//  Preview, Viewer & Document
+//  Preview & Viewer
 // ================================================================
 function handleFilePick(input) {
     const files = Array.from(input.files); input.value = '';
@@ -360,15 +409,16 @@ function openFullScreenImage(url, type) {
     document.getElementById('fullScreenImage').src = url;
     document.getElementById('imageViewerModal').classList.remove('hidden');
     history.pushState({ modal: 'viewer', depth: 1 }, '');
+    
+    // Background fetch to local cache if not already there
+    getBlobFromDB(url).then(b => { if (!b) fetch(url).then(r => r.blob()).then(blob => saveBlobToDB(url, blob)).catch(()=>{}); });
 }
 
-// New Document Preview function
 function openDocumentPreview(url, name) {
     activeMediaUrl = url;
     activeMediaType = 'document';
     document.getElementById('fullScreenImage').classList.add('hidden');
     const iframe = document.getElementById('docViewer');
-    // Using Google Docs viewer for wider compatibility (PDFs, Word, etc.)
     iframe.src = `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`;
     iframe.classList.remove('hidden');
     document.getElementById('imageViewerModal').classList.remove('hidden');
@@ -384,26 +434,108 @@ function sendFromPreview() {
     uploadAndSend(file, 'image', caption);
 }
 
-// Download & Share (Viewer)
+// ================================================================
+//  🚀 DOWNLOAD (Fixed: Uses Local DB first)
+// ================================================================
 async function downloadMedia() {
     if (!activeMediaUrl) return;
     try {
-        const r = await fetch(activeMediaUrl);
-        const b = await r.blob();
-        const l = document.createElement('a'); l.href = URL.createObjectURL(b); l.download = `FR_${Date.now()}`; 
-        document.body.appendChild(l); l.click(); document.body.removeChild(l);
-    } catch (e) { alert('Download failed. Check network.'); }
-}
-async function shareMedia() {
-    if (!activeMediaUrl) return;
-    try {
-        const r = await fetch(activeMediaUrl); const b = await r.blob(); const f = new File([b], 'file', { type: b.type });
-        if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); } else { alert('Share not supported.'); }
-    } catch (e) { console.log(e); }
+        let b = await getBlobFromDB(activeMediaUrl);
+        if (!b) {
+            const r = await fetch(activeMediaUrl);
+            b = await r.blob();
+            saveBlobToDB(activeMediaUrl, b);
+        }
+        const ext = (b.type.split('/')[1] || 'bin').split(';')[0];
+        const l = document.createElement('a'); 
+        l.href = URL.createObjectURL(b); 
+        l.download = `FR_${Date.now()}.${ext}`; 
+        document.body.appendChild(l); 
+        l.click(); 
+        document.body.removeChild(l);
+        setTimeout(() => URL.revokeObjectURL(l.href), 1000);
+    } catch (e) { 
+        console.error('Download error:', e);
+        window.open(activeMediaUrl, '_blank');
+    }
 }
 
 // ================================================================
-//  Editor & Crop (FIXED: Starts full size)
+//  🚀 SHARE (Fixed: Uses Local DB first)
+// ================================================================
+async function shareFileFromUrl(url, customName = null) {
+    if (!url) throw new Error('No file URL');
+    if (!navigator.share) throw new Error('Aapka browser share support nahi karta.');
+    
+    let blob = await getBlobFromDB(url);
+    
+    if (!blob) {
+        try {
+            const r = await fetch(url);
+            if (r.ok) {
+                blob = await r.blob();
+                saveBlobToDB(url, blob);
+            }
+        } catch (err) { console.warn('Blob fetch failed:', err); }
+    }
+    
+    if (blob && navigator.canShare) {
+        try {
+            const ext = (blob.type.split('/')[1] || 'bin').split(';')[0];
+            const name = customName || `file_${Date.now()}.${ext}`;
+            const file = new File([blob], name, { type: blob.type });
+            
+            if (navigator.canShare({ files: [file] })) {
+                await navigator.share({ files: [file], title: 'Faster Rider' });
+                return;
+            }
+        } catch (fileErr) {
+            if (fileErr.name === 'AbortError') throw fileErr;
+            console.warn('File share failed:', fileErr);
+        }
+    }
+    
+    await navigator.share({ title: 'Faster Rider', url: url });
+}
+
+async function shareMedia() {
+    if (!activeMediaUrl) return;
+    try {
+        await shareFileFromUrl(activeMediaUrl);
+    } catch (e) {
+        if (e.name === 'AbortError') return;
+        console.error('Share failed:', e);
+        alert('Share nahi ho paya: ' + e.message + '\n\nAb file download ho rahi hai.');
+        downloadMedia();
+    }
+}
+
+async function shareMessageAction() {
+    const id = pendingMsgId;
+    closeActionSheet();
+    const msg = readCache().find(m => m.id === id);
+    if (!msg) return;
+    
+    try {
+        if (msg.type === 'text') {
+            if (navigator.share) {
+                await navigator.share({ title: 'Message', text: msg.message });
+            } else {
+                await navigator.clipboard.writeText(msg.message);
+                alert('Text copy ho gaya!');
+            }
+        } else if (msg.file_url) {
+            await shareFileFromUrl(msg.file_url);
+        }
+    } catch (e) {
+        if (e.name === 'AbortError') return;
+        console.error('Share message failed:', e);
+        alert('Share nahi ho paya: ' + e.message);
+    }
+}
+
+// ================================================================
+//  Editor & Crop
 // ================================================================
 function openEditorFromViewer() {
     if (!activeMediaUrl) return;
@@ -434,7 +566,6 @@ function openEditorForFile(file) {
                 canvas, ctx, img, file, tool: 'pen', color: '#25d366', lineWidth: 5, 
                 drawing: false, startX: 0, startY: 0, history: [ctx.getImageData(0, 0, canvas.width, canvas.height)],
                 isCropping: false, 
-                // FIX: Crop box starts covering the FULL image
                 cropBox: {x: 0, y: 0, w: canvas.width, h: canvas.height}
             };
             document.getElementById('imageEditor').classList.remove('hidden');
@@ -475,8 +606,6 @@ function updateCropBoxUI() {
     const scaleX = rect.width / canvas.width;
     const scaleY = rect.height / canvas.height;
     const box = editorState.cropBox;
-    
-    // We adjust handles slightly if it's exactly on the edge
     overlay.style.left = (offsetX + box.x * scaleX) + 'px';
     overlay.style.top = (offsetY + box.y * scaleY) + 'px';
     overlay.style.width = (box.w * scaleX) + 'px';
@@ -621,7 +750,6 @@ window.addEventListener('popstate', (e) => {
     document.getElementById('imageViewerModal').classList.add('hidden');
     document.getElementById('imagePreviewModal').classList.add('hidden');
     
-    // Reset viewer contents
     document.getElementById('fullScreenImage').classList.remove('hidden');
     document.getElementById('docViewer').classList.add('hidden');
     document.getElementById('docViewer').src = ''; 
@@ -640,7 +768,7 @@ window.addEventListener('popstate', (e) => {
 });
 
 // ================================================================
-//  Voice & Audio (Same as before)
+//  Voice
 // ================================================================
 async function startVoiceRecord() {
     if (!mediaRecorder || mediaRecorder.state === 'inactive') {
@@ -723,7 +851,7 @@ function toggleSpeed(btn, url) {
 }
 
 // ================================================================
-//  Misc & Actions (Share & Select All Added)
+//  Misc & Actions
 // ================================================================
 function showMsgActions(id, canEdit) { 
     pendingMsgId = id; 
@@ -738,33 +866,6 @@ function editMessage() {
     (async () => { const { data } = await _supabase.from('order_chats').update({ message: newText.trim() }).eq('id', id).select().single(); const i = cache.findIndex(m => m.id === id); if(i>=0){cache[i]=data; writeCache(cache); document.querySelector(`[data-mid="${id}"]`).outerHTML = renderBubble(data);} })();
 }
 
-// NEW: Share Action
-function shareMessageAction() {
-    const id = pendingMsgId;
-    closeActionSheet();
-    const msg = readCache().find(m => m.id === id);
-    if (!msg) return;
-
-    if (msg.type === 'text') {
-        if (navigator.share) {
-            navigator.share({ title: 'Message', text: msg.message });
-        } else {
-            navigator.clipboard.writeText(msg.message);
-            alert('Text copied to clipboard!');
-        }
-    } else if (msg.file_url) {
-        fetch(msg.file_url).then(r => r.blob()).then(blob => {
-            const file = new File([blob], `file_${Date.now()}`, { type: blob.type });
-            if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                navigator.share({ files: [file] });
-            } else {
-                alert('Share not supported on this browser.');
-            }
-        }).catch(e => alert('Could not fetch file to share.'));
-    }
-}
-
-// NEW: Select All Action
 function selectAllMessages() {
     closeActionSheet();
     selectionMode = true;
