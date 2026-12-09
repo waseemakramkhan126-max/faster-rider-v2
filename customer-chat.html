@@ -44,7 +44,7 @@
     <!-- Chat Area -->
     <main id="chatBox" class="chat-box chat-bg flex-1 p-4 flex flex-col gap-2 overflow-y-auto min-h-0"></main>
 
-    <!-- Footer (Normal) -->
+    <!-- Footer -->
     <footer id="mainFooter" class="bg-white p-2 flex items-center gap-2 border-t shrink-0 z-20 w-full sticky bottom-0">
         <button onclick="openAttachmentMenu()" class="footer-icon-btn"><i class="fas fa-plus"></i></button>
         <button onclick="openCamera()" class="footer-icon-btn"><i class="fas fa-camera"></i></button>
@@ -60,7 +60,7 @@
         </div>
     </footer>
 
-    <!-- WhatsApp Style Voice Recording Bar -->
+    <!-- Voice Recording Bar -->
     <div id="recordingBar" class="recording-bar hidden">
         <button onclick="cancelRecording()" class="text-red-500 text-xl px-3"><i class="fas fa-trash"></i></button>
         <div class="flex-1 flex items-center gap-3">
@@ -82,7 +82,7 @@
     </div>
 
     <!-- Camera Modal -->
-    <div id="cameraModal" class="modal-overlay hidden">
+    <div id="cameraModal" class="modal-overlay hidden bg-black/90">
         <div class="camera-box">
             <video id="cameraVideo" autoplay playsinline class="camera-video"></video>
             <div class="camera-controls">
@@ -93,7 +93,7 @@
         </div>
     </div>
 
-    <!-- Image Preview & Caption Modal -->
+    <!-- Image Preview & Caption -->
     <div id="imagePreviewModal" class="modal-overlay hidden bg-black/95 flex flex-col" style="z-index: 1000;">
         <div class="w-full p-4 flex justify-between items-center text-white">
             <button onclick="closeImagePreview()" class="text-2xl"><i class="fas fa-times"></i></button>
@@ -108,7 +108,7 @@
         </div>
     </div>
 
-    <!-- Full Screen Image Viewer (With Download, Share, Edit, Crop) -->
+    <!-- Full Screen Viewer -->
     <div id="imageViewerModal" class="modal-overlay hidden bg-black flex flex-col" style="z-index: 1005;">
         <div class="w-full p-4 flex justify-between items-center text-white bg-black/50 absolute top-0 z-50">
             <button onclick="closeFullScreenImage()" class="text-2xl"><i class="fas fa-arrow-left"></i></button>
@@ -124,7 +124,7 @@
         </div>
     </div>
 
-    <!-- Crop Modal (Google Photos style) -->
+    <!-- Crop Modal -->
     <div id="cropModal" class="modal-overlay hidden bg-black flex flex-col" style="z-index: 1010;">
         <div class="w-full p-4 flex justify-between items-center text-white">
             <button onclick="closeCrop()" class="text-md px-4 py-2 rounded-full bg-white/10">Cancel</button>
@@ -132,22 +132,16 @@
         </div>
         <div class="flex-1 flex items-center justify-center overflow-hidden relative">
             <img id="cropImage" class="max-w-full max-h-full object-contain">
-            <!-- Crop Overlay (Grid) -->
             <div id="cropOverlay" class="absolute border-2 border-white/50" style="display: none;">
                 <div class="crop-grid-line h-line-1"></div>
                 <div class="crop-grid-line h-line-2"></div>
                 <div class="crop-grid-line v-line-1"></div>
                 <div class="crop-grid-line v-line-2"></div>
-                <!-- Corner Handles -->
-                <div class="crop-handle top-left"></div>
-                <div class="crop-handle top-right"></div>
-                <div class="crop-handle bottom-left"></div>
-                <div class="crop-handle bottom-right"></div>
             </div>
         </div>
     </div>
 
-    <!-- Custom Image Editor (Google Photos style Dark UI) -->
+    <!-- Image Editor Modal -->
     <div id="imageEditor" class="modal-overlay hidden bg-[#111] flex flex-col" style="z-index: 1020;">
         <div class="w-full p-4 flex justify-between items-center text-white">
             <button onclick="closeEditor()" class="text-md px-4 py-2 rounded-full bg-white/10">Cancel</button>
@@ -155,8 +149,6 @@
         </div>
         <div class="flex-1 flex items-center justify-center overflow-hidden p-2 relative">
             <canvas id="editorCanvas" class="max-w-full max-h-full object-contain"></canvas>
-            
-            <!-- Color Slider on Right -->
             <div class="absolute right-2 top-10 bottom-10 w-10 flex flex-col items-center justify-center gap-2">
                 <input type="color" id="colorPicker" value="#25d366" class="w-8 h-8 rounded-full overflow-hidden border-0 p-0 cursor-pointer">
                 <input type="range" id="brushSize" min="2" max="20" value="5" class="h-32 -rotate-90 w-8 accent-[#00a884]">
@@ -170,7 +162,7 @@
         </div>
     </div>
 
-    <!-- Message Action Sheet -->
+    <!-- Action Sheet & Modals -->
     <div id="msgActionSheet" class="modal-overlay hidden" onclick="if(event.target===this)closeActionSheet()">
         <div class="action-sheet">
             <button id="actEdit" onclick="editMessage()" class="action-item"><i class="fas fa-pen"></i> Edit Message</button>
@@ -179,25 +171,21 @@
             <button onclick="closeActionSheet()" class="action-item cancel">Cancel</button>
         </div>
     </div>
-
-    <!-- Confirm Modal -->
     <div id="confirmModal" class="modal-overlay hidden" onclick="if(event.target===this)closeConfirm()">
         <div class="confirm-box">
             <h3 id="confirmTitle">Delete message?</h3>
-            <p id="confirmText">This will remove it for everyone.</p>
+            <p id="confirmText">This will remove it.</p>
             <div class="confirm-actions">
                 <button onclick="closeConfirm()" class="btn-cancel">Cancel</button>
                 <button id="confirmOkBtn" class="btn-danger">Delete</button>
             </div>
         </div>
     </div>
-
-    <!-- Mic Denied Modal -->
     <div id="chatAlertModal" class="modal-overlay hidden" onclick="if(event.target===this)this.classList.add('hidden')">
         <div class="confirm-box">
-            <div class="w-16 h-16 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center text-2xl mx-auto mb-4"><i class="fas fa-microphone-slash"></i></div>
-            <h3 class="text-lg font-black text-slate-900 mb-2">Mic Access Denied</h3>
-            <p class="text-[12px] text-slate-500 mb-6">Allow microphone permission from browser settings.</p>
+            <div class="w-16 h-16 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center text-2xl mx-auto mb-4"><i class="fas fa-exclamation-triangle"></i></div>
+            <h3 class="text-lg font-black text-slate-900 mb-2">Error</h3>
+            <p id="alertMsg" class="text-[12px] text-slate-500 mb-6">Something went wrong.</p>
             <button onclick="document.getElementById('chatAlertModal').classList.add('hidden')" class="w-full py-3 bg-gradient-to-r from-orange-500 to-red-600 rounded-2xl font-black text-xs uppercase tracking-widest text-white">OK</button>
         </div>
     </div>
