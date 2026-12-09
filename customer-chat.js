@@ -216,7 +216,7 @@ function renderBubble(m) {
         else if (ext === 'XLS' || ext === 'XLSX') iconBg = '#16a34a';
         else if (ext === 'ZIP' || ext === 'RAR') iconBg = '#d97706';
 
-        mediaHtml = `<div class="wa-doc-bubble" onclick="openNativeDocument('${m.file_url}', '${escapeHtml(fname)}')">
+        mediaHtml = `<div class="wa-doc-bubble" onclick="openDocumentPreview('${m.file_url}', '${escapeHtml(fname)}')">
             <div class="wa-doc-icon" style="background: ${iconBg}">
                 <span style="position:relative; z-index:1;">${ext}</span>
             </div>
@@ -415,9 +415,11 @@ function openMediaPreview(file) {
         imgEl.src = URL.createObjectURL(file);
         imgEl.classList.remove('hidden');
         docEl.classList.add('hidden');
+        document.getElementById('previewEditBtn').style.display = 'block';
     } else if (type === 'document') {
         imgEl.classList.add('hidden');
         docEl.classList.remove('hidden');
+        document.getElementById('previewEditBtn').style.display = 'none'; // Edit hidden for docs
         
         const fname = file.name;
         let ext = fname.split('.').pop().toUpperCase();
@@ -452,7 +454,34 @@ function sendFromPreview() {
     uploadAndSend(file, type, caption);
 }
 
-// 🚀 Native "Open With" logic for documents
+// 🚀 Show Document in Viewer (NOT share menu directly)
+function openDocumentPreview(url, name) {
+    activeMediaUrl = url; activeMediaType = 'document';
+    document.getElementById('fullScreenImage').classList.add('hidden');
+    document.getElementById('viewerEditBtn').style.display = 'none'; // Hide edit
+    
+    const iframe = document.getElementById('docViewer');
+    // Use Google Docs viewer for better inline preview of PDFs/Docs
+    iframe.src = `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`;
+    iframe.classList.remove('hidden');
+    
+    document.getElementById('imageViewerModal').classList.remove('hidden');
+    history.pushState({ modal: 'viewer', depth: 1 }, '');
+}
+
+function openFullScreenImage(url, type) {
+    activeMediaUrl = url; activeMediaType = type;
+    document.getElementById('fullScreenImage').classList.remove('hidden');
+    document.getElementById('docViewer').classList.add('hidden');
+    document.getElementById('docViewer').src = '';
+    document.getElementById('fullScreenImage').src = url;
+    document.getElementById('viewerEditBtn').style.display = 'block'; // Show edit for images
+    document.getElementById('imageViewerModal').classList.remove('hidden');
+    history.pushState({ modal: 'viewer', depth: 1 }, '');
+    getBlobFromDB(url).then(b => { if (!b) fetch(url).then(r => r.blob()).then(blob => saveBlobToDB(url, blob)).catch(()=>{}); });
+}
+
+// 🚀 Native "Open With" logic (Called from Viewer's Share button)
 async function openNativeDocument(url, filename) {
     try {
         let blob = await getBlobFromDB(url);
@@ -474,21 +503,7 @@ async function openNativeDocument(url, filename) {
     }
 }
 
-function openFullScreenImage(url, type) {
-    activeMediaUrl = url; activeMediaType = type;
-    document.getElementById('fullScreenImage').classList.remove('hidden');
-    document.getElementById('docViewer').classList.add('hidden');
-    document.getElementById('fullScreenImage').src = url;
-    document.getElementById('imageViewerModal').classList.remove('hidden');
-    history.pushState({ modal: 'viewer', depth: 1 }, '');
-    getBlobFromDB(url).then(b => { if (!b) fetch(url).then(r => r.blob()).then(blob => saveBlobToDB(url, blob)).catch(()=>{}); });
-}
-
-function openDocumentPreview(url, name) {
-    openNativeDocument(url, name);
-}
-
-// Download & Share (Viewer)
+// Download & Share
 async function downloadMedia() {
     if (!activeMediaUrl) return;
     try {
@@ -544,7 +559,15 @@ async function shareFileFromUrl(url, customName = null) {
 
 async function shareMedia() {
     if (!activeMediaUrl) return;
-    try { await shareFileFromUrl(activeMediaUrl); } catch (e) {
+    try { 
+        // If it's a document, use custom name from activeMedia
+        if (activeMediaType === 'document') {
+            const msg = readCache().find(m => m.file_url === activeMediaUrl);
+            await shareFileFromUrl(activeMediaUrl, msg ? msg.message : 'document');
+        } else {
+            await shareFileFromUrl(activeMediaUrl); 
+        }
+    } catch (e) {
         if (e.name === 'AbortError') return;
         alert('Share nahi ho paya: ' + e.message + '\n\nAb file download ho rahi hai.');
         downloadMedia();
