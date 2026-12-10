@@ -267,3 +267,45 @@ html, body { overscroll-behavior: none; }
     background: none; border: none;
 }
 .action-btn { background: #00a884; }
+
+/* ================================================= */
+/* === WHATSAPP DARK MODE OVERRIDES === */
+/* ================================================= */
+
+/* Background */
+.chat-bg { 
+    background-color: #0b141a !important; 
+    background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png'); 
+    background-blend-mode: overlay; 
+    opacity: 0.9;
+}
+
+/* Bubbles */
+.bubble-in  { background: #202c33 !important; color: #e9edef; }
+.bubble-out { background: #005c4b !important; color: #e9edef; }
+.bubble-text { color: #e9edef !important; }
+.bubble-in.tail::before { background: #202c33 !important; }
+.bubble-out.tail::before { background: #005c4b !important; }
+.bubble-meta { color: #8696a0 !important; }
+.tick-blue { color: #53bdeb !important; }
+
+/* Date Chip */
+.date-chip { background: #182229 !important; color: #8696a0 !important; }
+
+/* Modals (Action Sheet & Confirm) */
+.action-sheet, .confirm-box { background: #233138 !important; color: white; }
+.action-item { color: #d1d7db !important; border-bottom: 1px solid #2a3942 !important; }
+.action-item.cancel { background: #111b21 !important; border-radius: 10px; margin-top: 10px;}
+.btn-cancel { background: #2a3942 !important; color: white; }
+.btn-danger { background: #f15c6d !important; }
+
+/* Reply Bar */
+#replyBar { background: #1f2c34 !important; border-left: 4px solid #00a884 !important; color: #d1d7db; }
+#replyBar button { color: #8696a0; }
+
+/* Emoji Panel */
+#emojiPanel { background: #1f2c34 !important; border-top: 1px solid #2a3942; }
+
+/* Fix for Voice Bubble */
+.wa-voice-bubble { background: #202c33 !important; }
+.bubble-out .wa-voice-bubble { background: #005c4b !important; }
