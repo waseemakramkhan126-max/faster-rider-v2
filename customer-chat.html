@@ -107,11 +107,10 @@
         <div class="w-full p-4 flex justify-between items-center text-white">
             <button onclick="history.back()" class="text-2xl"><i class="fas fa-times"></i></button>
             <div class="flex items-center gap-5">
-                <button class="text-xl"><i class="fas fa-crop-alt"></i></button>
-                <button class="text-xl"><i class="far fa-smile"></i></button>
-                <button class="text-xl font-bold font-serif">T</button>
-                <button id="previewEditBtn" onclick="openEditorForPreview()" class="text-xl"><i class="fas fa-pen"></i></button>
-            </div>
+    <button onclick="openEditorForPreview('crop')" class="text-xl"><i class="fas fa-crop-alt"></i></button>
+    <button onclick="openEditorForPreview('text')" class="text-xl font-bold font-serif">T</button>
+    <button onclick="openEditorForPreview('pen')" class="text-xl"><i class="fas fa-pen"></i></button>
+</div>
         </div>
         <div class="flex-1 flex items-center justify-center overflow-hidden p-2">
             <img id="previewImg" class="max-w-full max-h-full object-contain hidden">
