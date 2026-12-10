@@ -137,7 +137,7 @@ function renderBubble(m) {
     } else if (failed) {
         metaHtml = `<i class="fas fa-exclamation-circle text-red-500"></i>`;
     } else {
-        metaHtml = `${time} ${isMe ? (m.status === 'seen' ? '<i class="fas fa-check-double tick-blue"></i>' : '<i class="fas fa-check"></i>') : ''}`;
+        metaHtml = `${time} ${isMe ? (m.status === 'seen' ? '<i class="fas fa-check-double tick-blue"></i>' : m.status === 'delivered' ? '<i class="fas fa-check-double"></i>' : '<i class="fas fa-check"></i>') : ''}`;
     }
 
     let mediaHtml = '';
@@ -980,7 +980,14 @@ function autoHeight(el) { el.style.height = '36px'; el.style.height = Math.min(e
 function toggleButtons() { const v = document.getElementById('msgInp').value.trim(); document.getElementById('sendBtn').classList.toggle('hidden', v === ''); document.getElementById('voiceBtn').classList.toggle('hidden', v !== ''); }
 function openAttachmentMenu() { document.getElementById('attachMenu').classList.remove('hidden'); }
 function pickFile(accept) { document.getElementById('attachMenu').classList.add('hidden'); const inp = document.getElementById('fileInp'); inp.accept = accept; inp.click(); }
-if (window.visualViewport) { window.visualViewport.addEventListener('resize', () => { const f = document.querySelector('footer'); const off = window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop; f.style.transform = `translateY(-${off > 0 ? off : 0}px)`; }); }
+function fitViewport() {
+    const vv = window.visualViewport;
+    document.body.style.height = (vv ? vv.height : window.innerHeight) + 'px';
+    document.body.style.top = (vv ? vv.offsetTop : 0) + 'px';
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', fitViewport); visualViewport.addEventListener('scroll', fitViewport); }
+window.addEventListener('resize', fitViewport);
+fitViewport();
 async function getOrderInfo() { const { data } = await _supabase.from('orders').select('customer_name').eq('id', orderId).single(); if (data) document.getElementById('headerTitle').innerText = data.customer_name; }
 getOrderInfo(); loadMessages();
 
@@ -1043,14 +1050,21 @@ getOrderInfo(); loadMessages();
   document.body.appendChild(fab);
   box.addEventListener('scroll', () => fab.classList.toggle('show', box.scrollHeight - box.scrollTop - box.clientHeight > 300));
 
-  // Seen (blue ticks)
+    // Seen (blue) + Delivered (double grey)
   let ms;
   function markSeen() {
     clearTimeout(ms);
     ms = setTimeout(() => {
-      if (document.hidden || !orderId) return;
-      _supabase.from('order_chats').update({ status: 'seen' }).eq('order_id', orderId)
-        .neq('sender_phone', riderPhone).neq('status', 'seen').then(() => {});
+      if (!orderId || !navigator.onLine) return;
+      const cache = readCache();
+      if (!document.hidden && cache.some(m => m.sender_phone !== riderPhone && m.status !== 'seen' && !String(m.id).startsWith('tmp_'))) {
+        _supabase.from('order_chats').update({ status: 'seen' }).eq('order_id', orderId)
+          .neq('sender_phone', riderPhone).neq('status', 'seen').then(() => {});
+      }
+      if (otherOnline() && cache.some(m => m.sender_phone === riderPhone && m.status === 'sent')) {
+        _supabase.from('order_chats').update({ status: 'delivered' }).eq('order_id', orderId)
+          .eq('sender_phone', riderPhone).eq('status', 'sent').then(() => {});
+      }
     }, 600);
   }
   document.addEventListener('visibilitychange', markSeen);
@@ -1121,13 +1135,17 @@ getOrderInfo(); loadMessages();
     if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 700) { e.preventDefault(); sendMsg('text'); }
   });
 
-  // Typing + online
+    // Typing + Online/Offline
   let tt, lastTyping = 0;
   const ch = _supabase.channel('chatroom-' + orderId, { config: { presence: { key: riderPhone } } });
+  function otherOnline() {
+    return navigator.onLine && Object.keys(ch.presenceState()).some(k => k !== riderPhone);
+  }
   function setPresence(typing) {
-    const others = Object.keys(ch.presenceState()).filter(k => k !== riderPhone);
-    $('statusText').textContent = typing ? 'typing...' : (others.length ? 'Online' : 'Offline');
-    $('statusDot').classList.toggle('status-online', others.length > 0);
+    const on = otherOnline();
+    $('statusText').textContent = typing && on ? 'typing...' : (on ? 'Online' : 'Offline');
+    $('statusDot').classList.toggle('status-online', on);
+    if (on) markSeen();
   }
   ch.on('broadcast', { event: 'typing' }, ({ payload }) => {
     if (payload.from === riderPhone) return;
@@ -1135,8 +1153,9 @@ getOrderInfo(); loadMessages();
   }).on('presence', { event: 'sync' }, () => setPresence(false))
     .subscribe(s => { if (s === 'SUBSCRIBED') ch.track({ t: Date.now() }); });
   $('msgInp').addEventListener('input', () => {
-    if (Date.now() - lastTyping > 1500) { lastTyping = Date.now(); ch.send({ type: 'broadcast', event: 'typing', payload: { from: riderPhone } }); }
+    if (otherOnline() && Date.now() - lastTyping > 1500) { lastTyping = Date.now(); ch.send({ type: 'broadcast', event: 'typing', payload: { from: riderPhone } }); }
   });
-
-  decorate(); markSeen();
+  window.addEventListener('online', () => setPresence(false));
+  window.addEventListener('offline', () => setPresence(false));
+  setPresence(false);
 })();
