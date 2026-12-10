@@ -12,28 +12,26 @@
 </head>
 <body class="fixed inset-0 flex flex-col overflow-hidden bg-[#e5ddd5]">
 
-        <!-- Header (WhatsApp style) -->
-    <header class="wa-header">
-        <i class="fas fa-arrow-left wa-back" onclick="selectionMode ? cancelSelection() : history.back()"></i>
-
-        <div id="headerInfo" class="wa-header-info">
-            <img id="headerAvatar" src="https://ui-avatars.com/api/?name=Customer&background=128c7e&color=fff" class="wa-avatar" alt="avatar">
-            <div class="wa-header-text">
-                <h1 id="headerTitle" class="wa-name">Customer</h1>
-                <p id="statusText" class="wa-status">Online</p>
+            <!-- Header (WhatsApp Dark Mode) -->
+    <header class="bg-[#1f2c34] p-2 text-white flex items-center shadow-md shrink-0 z-10">
+        <i class="fas fa-arrow-left mr-2 cursor-pointer text-xl p-2" onclick="selectionMode ? cancelSelection() : history.back()"></i>
+        
+        <div id="headerInfo" class="flex-1 flex items-center gap-3 min-w-0">
+            <img id="headerAvatar" src="https://ui-avatars.com/api/?name=P&background=random" class="w-10 h-10 rounded-full object-cover">
+            <div class="flex flex-col min-w-0">
+                <h1 id="headerTitle" class="font-bold text-[16px] truncate leading-tight">Papa ❤️❤️😍😍😍 (You)</h1>
+                <p class="text-[12px] text-gray-300 leading-tight">Message yourself</p>
             </div>
         </div>
 
-        <div id="selectionBar" class="hidden wa-selection-bar">
-            <span id="selectionCount">0 selected</span>
-            <button onclick="deleteSelected()"><i class="fas fa-trash"></i></button>
-            <button onclick="cancelSelection()"><i class="fas fa-times"></i></button>
+        <div id="selectionBar" class="hidden flex items-center gap-3 absolute right-4">
+            <span id="selectionCount" class="text-sm font-bold">0</span>
+            <button onclick="deleteSelected()" class="w-9 h-9 rounded-full flex items-center justify-center text-gray-300"><i class="fas fa-trash text-lg"></i></button>
+            <button onclick="cancelSelection()" class="w-9 h-9 rounded-full flex items-center justify-center text-gray-300"><i class="fas fa-times text-lg"></i></button>
         </div>
 
-        <div id="headerActions" class="wa-header-actions">
-            <button onclick="showWaToast('Video call coming soon')"><i class="fas fa-video"></i></button>
-            <button onclick="showWaToast('Voice call coming soon')"><i class="fas fa-phone"></i></button>
-            <button onclick="alert('Menu: Search / Clear chat / Export / Block')"><i class="fas fa-ellipsis-v"></i></button>
+        <div id="headerActions" class="flex items-center">
+            <button onclick="showWaToast('Menu')" class="p-2 text-xl text-gray-300"><i class="fas fa-ellipsis-v"></i></button>
         </div>
     </header>
 
@@ -41,38 +39,69 @@
     <main id="chatBox" class="chat-box chat-bg flex-1 p-4 flex flex-col gap-2 overflow-y-auto min-h-0"></main>
 
     <!-- Footer -->
-            <footer id="mainFooter">
-        <input type="file" id="fileInp" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip" multiple onchange="handleFilePick(this)">
-
-        <div class="msg-input-wrapper">
-            <textarea id="msgInp" oninput="toggleButtons(); autoHeight(this)" placeholder="Message" rows="1"></textarea>
-            <button onclick="openAttachmentMenu()" class="footer-icon-btn in-input"><i class="fas fa-paperclip"></i></button>
-            <button onclick="openCamera()" class="footer-icon-btn in-input" id="camBtn"><i class="fas fa-camera"></i></button>
+                <footer id="mainFooter" class="bg-[#1f2c34] p-2 flex items-end gap-2 shrink-0 z-20">
+        <div class="flex-1 bg-[#2a3942] rounded-3xl flex items-center px-4 py-2 min-h-[44px]">
+            <button onclick="toggleEmojiPanel()" class="text-gray-400 text-2xl mr-2"><i class="far fa-smile"></i></button>
+            <textarea id="msgInp" oninput="toggleButtons(); autoHeight(this)" placeholder="Message" rows="1" class="flex-1 bg-transparent text-white outline-none resize-none max-h-[100px] text-[15px] mt-1 placeholder-gray-400"></textarea>
+            <button onclick="openAttachmentMenu()" class="text-gray-400 text-xl ml-2"><i class="fas fa-paperclip"></i></button>
+            <button onclick="openCamera()" class="text-gray-400 text-xl ml-3 mr-1"><i class="fas fa-camera"></i></button>
         </div>
-
-        <div class="action-btn-wrapper">
-            <button id="sendBtn" onclick="sendMsg('text')" class="action-btn hidden"><i class="fas fa-paper-plane"></i></button>
-            <button id="voiceBtn" onclick="startVoiceRecord()" class="action-btn"><i class="fas fa-microphone" id="micIcon"></i></button>
+        <div class="w-12 h-12 flex-shrink-0 flex items-center justify-center mb-0.5">
+            <button id="sendBtn" onclick="sendMsg('text')" class="action-btn bg-[#00a884] w-full h-full rounded-full text-white hidden flex items-center justify-center text-xl"><i class="fas fa-paper-plane"></i></button>
+            <button id="voiceBtn" onclick="startVoiceRecord()" class="action-btn bg-[#00a884] w-full h-full rounded-full text-white flex items-center justify-center text-xl"><i class="fas fa-microphone" id="micIcon"></i></button>
         </div>
     </footer>
     <!-- Voice Recording Bar -->
-    <div id="recordingBar" class="recording-bar hidden">
-        <button onclick="cancelRecording()" class="text-red-500 text-xl px-3"><i class="fas fa-trash"></i></button>
-        <div class="flex-1 flex items-center gap-3">
+        <!-- Voice Recording Bar -->
+    <div id="recordingBar" class="hidden fixed bottom-0 left-0 right-0 bg-[#1f2c34] p-3 flex items-center gap-3 z-50 shadow-[0_-2px_10px_rgba(0,0,0,0.5)]">
+        <button onclick="cancelRecording()" class="w-12 h-12 rounded-full flex items-center justify-center text-red-500 text-xl"><i class="fas fa-trash"></i></button>
+        <div class="flex-1 flex items-center gap-2">
             <span id="recordingTime" class="text-white text-sm font-mono">0:00</span>
-            <div class="recording-wave flex-1"><div class="recording-dot"></div></div>
+            <div class="flex-1 h-8 flex items-center gap-1 overflow-hidden relative">
+                <!-- Fake waveform lines -->
+                <div class="w-full h-full border-t-2 border-dotted border-gray-500 opacity-50 absolute top-1/2"></div>
+                <div class="w-3 h-3 bg-red-500 rounded-full animate-pulse z-10"></div>
+            </div>
         </div>
-        <button onclick="togglePauseRecording()" id="pauseBtn" class="text-white text-xl px-3"><i class="fas fa-pause"></i></button>
-        <button onclick="stopAndSendRecording()" class="bg-[#00a884] w-10 h-10 rounded-full flex items-center justify-center text-white ml-2"><i class="fas fa-paper-plane"></i></button>
+        <button onclick="togglePauseRecording()" id="pauseBtn" class="w-12 h-12 rounded-full flex items-center justify-center text-white text-xl"><i class="fas fa-pause"></i></button>
+        <button onclick="stopAndSendRecording()" class="w-12 h-12 rounded-full bg-[#00a884] flex items-center justify-center text-white text-xl shadow-lg"><i class="fas fa-paper-plane"></i></button>
     </div>
 
-    <!-- Attachment Sheet -->
-    <div id="attachMenu" class="modal-overlay hidden" onclick="if(event.target===this)this.classList.add('hidden')">
-        <div class="attach-sheet">
-            <button onclick="pickFile('image/*')" class="attach-item"><div class="attach-icon bg-purple-500"><i class="fas fa-image"></i></div><span>Gallery</span></button>
-            <button onclick="openCamera()" class="attach-item"><div class="attach-icon bg-red-500"><i class="fas fa-camera"></i></div><span>Camera</span></button>
-            <button onclick="pickFile('video/*')" class="attach-item"><div class="attach-icon bg-blue-500"><i class="fas fa-video"></i></div><span>Video</span></button>
-            <button onclick="pickFile('.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip')" class="attach-item"><div class="attach-icon bg-green-600"><i class="fas fa-file"></i></div><span>Document</span></button>
+        <!-- Attachment Sheet -->
+    <div id="attachMenu" class="modal-overlay hidden bg-black/50" onclick="if(event.target===this)this.classList.add('hidden')">
+        <div class="absolute bottom-0 w-full bg-[#1f2c34] rounded-t-3xl p-6 grid grid-cols-4 gap-y-6 gap-x-2">
+            <button onclick="pickFile('image/*')" class="flex flex-col items-center gap-2">
+                <div class="w-14 h-14 rounded-full bg-[#007bfc] flex items-center justify-center text-white text-2xl"><i class="fas fa-image"></i></div>
+                <span class="text-white text-[12px]">Gallery</span>
+            </button>
+            <button onclick="openCamera()" class="flex flex-col items-center gap-2">
+                <div class="w-14 h-14 rounded-full bg-[#ff2e74] flex items-center justify-center text-white text-2xl"><i class="fas fa-camera"></i></div>
+                <span class="text-white text-[12px]">Camera</span>
+            </button>
+            <button onclick="showWaToast('Location')" class="flex flex-col items-center gap-2">
+                <div class="w-14 h-14 rounded-full bg-[#00a884] flex items-center justify-center text-white text-2xl"><i class="fas fa-map-marker-alt"></i></div>
+                <span class="text-white text-[12px]">Location</span>
+            </button>
+            <button onclick="showWaToast('Contact')" class="flex flex-col items-center gap-2">
+                <div class="w-14 h-14 rounded-full bg-[#007bfc] flex items-center justify-center text-white text-2xl"><i class="fas fa-user"></i></div>
+                <span class="text-white text-[12px]">Contact</span>
+            </button>
+            <button onclick="pickFile('.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip')" class="flex flex-col items-center gap-2">
+                <div class="w-14 h-14 rounded-full bg-[#7f66ff] flex items-center justify-center text-white text-2xl"><i class="fas fa-file-alt"></i></div>
+                <span class="text-white text-[12px]">Document</span>
+            </button>
+            <button onclick="showWaToast('Poll')" class="flex flex-col items-center gap-2">
+                <div class="w-14 h-14 rounded-full bg-[#ffbc38] flex items-center justify-center text-white text-2xl"><i class="fas fa-chart-bar"></i></div>
+                <span class="text-white text-[12px]">Poll</span>
+            </button>
+            <button onclick="showWaToast('Event')" class="flex flex-col items-center gap-2">
+                <div class="w-14 h-14 rounded-full bg-[#ff2e74] flex items-center justify-center text-white text-2xl"><i class="fas fa-calendar-alt"></i></div>
+                <span class="text-white text-[12px]">Event</span>
+            </button>
+            <button onclick="showWaToast('AI images')" class="flex flex-col items-center gap-2">
+                <div class="w-14 h-14 rounded-full bg-[#007bfc] flex items-center justify-center text-white text-2xl"><i class="fas fa-magic"></i></div>
+                <span class="text-white text-[12px]">AI images</span>
+            </button>
         </div>
     </div>
 
@@ -88,20 +117,29 @@
         </div>
     </div>
 
-    <!-- Image/Document Preview & Caption -->
-    <div id="imagePreviewModal" class="modal-overlay hidden bg-black/95 flex flex-col" style="z-index: 1000;">
+        <!-- Image/Document Preview & Caption -->
+    <div id="imagePreviewModal" class="modal-overlay hidden bg-black flex flex-col" style="z-index: 1000;">
         <div class="w-full p-4 flex justify-between items-center text-white">
-            <button onclick="history.back()" class="text-2xl"><i class="fas fa-times"></i></button>
-            <button id="previewEditBtn" onclick="openEditorForPreview()" class="text-xl"><i class="fas fa-pen"></i></button>
+            <button onclick="history.back()" class="text-2xl p-2 bg-white/10 rounded-full w-10 h-10 flex items-center justify-center"><i class="fas fa-times"></i></button>
+            <div class="flex items-center gap-4">
+                <button class="text-xl"><i class="fas fa-download"></i></button>
+                <button class="text-sm font-bold border-[1.5px] border-white rounded px-1.5 py-0.5">HD</button>
+                <button class="text-xl"><i class="fas fa-crop"></i></button>
+                <button class="text-xl"><i class="far fa-smile"></i></button>
+                <button class="text-xl font-bold">Aa</button>
+                <button id="previewEditBtn" onclick="openEditorForPreview()" class="text-xl"><i class="fas fa-pen"></i></button>
+            </div>
         </div>
-        <div class="flex-1 flex items-center justify-center overflow-hidden p-2">
+        <div class="flex-1 flex items-center justify-center overflow-hidden p-0">
             <img id="previewImg" class="max-w-full max-h-full object-contain">
-            <!-- Document Preview UI -->
             <div id="docPreviewImg" class="hidden w-full h-full flex items-center justify-center"></div>
         </div>
-        <div class="p-4 bg-[#1f2c34] flex items-center gap-2">
-            <input type="text" id="captionInput" placeholder="Add a caption..." class="flex-1 bg-[#2a3942] text-white rounded-full px-4 py-3 outline-none text-sm">
-            <button onclick="sendFromPreview()" class="bg-[#00a884] w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg"><i class="fas fa-paper-plane"></i></button>
+        <div class="p-3 bg-[#1f2c34] flex items-center gap-3">
+            <div class="flex-1 bg-[#2a3942] rounded-full px-4 py-3 flex items-center gap-3">
+                <i class="far fa-image text-gray-400 text-xl"></i>
+                <input type="text" id="captionInput" placeholder="Add a caption..." class="flex-1 bg-transparent text-white outline-none text-[15px] placeholder-gray-400">
+            </div>
+            <button onclick="sendFromPreview()" class="bg-[#00a884] w-12 h-12 rounded-full flex items-center justify-center text-white text-xl shadow-lg"><i class="fas fa-paper-plane"></i></button>
         </div>
     </div>
 
@@ -122,16 +160,21 @@
         </div>
     </div>
 
-    <!-- Image Editor Modal -->
-    <div id="imageEditor" class="modal-overlay hidden bg-[#111] flex flex-col" style="z-index: 1020;">
+        <!-- Image Editor Modal -->
+    <div id="imageEditor" class="modal-overlay hidden bg-[#0b141a] flex flex-col" style="z-index: 1020;">
         <div class="w-full p-4 flex justify-between items-center text-white">
-            <button onclick="history.back()" class="text-md px-4 py-2 rounded-full bg-white/10">Cancel</button>
-            <button onclick="saveEditorAndPreview()" class="text-md px-4 py-2 rounded-full bg-[#00a884] font-bold">Done</button>
+            <button onclick="history.back()" class="text-[16px] px-3 py-1 font-semibold">Done</button>
+            <div class="flex items-center gap-4">
+                <button onclick="undoDraw()" class="text-xl"><i class="fas fa-undo"></i></button>
+                <button onclick="setEditorTool('pen')" id="toolPen" class="w-10 h-10 rounded-full bg-[#00d1ff] text-black flex items-center justify-center text-lg"><i class="fas fa-pen"></i></button>
+            </div>
         </div>
-        <div class="flex-1 flex items-center justify-center overflow-hidden p-2 relative" id="editorContainer">
+        
+        <div class="flex-1 flex items-center justify-center overflow-hidden p-0 relative" id="editorContainer">
             <canvas id="editorCanvas" class="max-w-full max-h-full object-contain"></canvas>
             <div id="editorCropOverlay" class="absolute border-2 border-white hidden" style="box-shadow: 0 0 0 9999px rgba(0,0,0,0.6); z-index: 10; touch-action: none;">
-                <div class="crop-grid-line h-line-1"></div>
+                <!-- Crop handles as it is -->
+                 <div class="crop-grid-line h-line-1"></div>
                 <div class="crop-grid-line h-line-2"></div>
                 <div class="crop-grid-line v-line-1"></div>
                 <div class="crop-grid-line v-line-2"></div>
@@ -141,20 +184,20 @@
                 <div class="crop-handle bottom-right" data-handle="br"></div>
             </div>
 
+            <!-- Color Picker side me -->
             <div class="absolute right-2 top-10 bottom-10 w-10 flex flex-col items-center justify-center gap-2">
                 <input type="color" id="colorPicker" value="#25d366" class="w-8 h-8 rounded-full overflow-hidden border-0 p-0 cursor-pointer">
                 <input type="range" id="brushSize" min="2" max="20" value="5" class="h-32 -rotate-90 w-8 accent-[#00a884]">
             </div>
         </div>
-        <div class="w-full p-4 bg-black flex justify-around items-center text-white text-xl border-t border-white/10">
-            <button onclick="undoDraw()" class="p-3"><i class="fas fa-undo"></i></button>
-            <button onclick="setEditorTool('pen')" id="toolPen" class="p-3 bg-white/20 rounded-full"><i class="fas fa-pen"></i></button>
-            <button onclick="setEditorTool('text')" id="toolText" class="p-3"><i class="fas fa-font"></i></button>
-            <button onclick="setEditorTool('crop')" id="toolCrop" class="p-3"><i class="fas fa-crop-alt"></i></button>
-            <button onclick="clearDraw()" class="p-3"><i class="fas fa-trash"></i></button>
+
+        <div class="w-full p-4 pb-8 bg-[#0b141a] flex justify-around items-center text-white text-xl">
+            <button class="p-3"><i class="fas fa-wave-square"></i></button>
+            <button onclick="setEditorTool('pen')" class="p-3 bg-white/20 rounded-full w-14 h-14 flex items-center justify-center"><i class="fas fa-pen"></i></button>
+            <button class="p-3"><i class="fas fa-braille"></i></button>
+            <button class="p-3"><i class="fas fa-th-large"></i></button>
         </div>
     </div>
-
     <!-- Action Sheet & Modals -->
     <div id="msgActionSheet" class="modal-overlay hidden" onclick="if(event.target===this)closeActionSheet()">
         <div class="action-sheet">
