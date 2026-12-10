@@ -146,7 +146,7 @@ function renderBubble(m) {
     if (m.type === 'voice') {
         showText = false; 
         if (uploading) {
-            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#dcf8c6' : '#fff'};">
+            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#d9fdd3' : '#fff'};">
                 <div class="wa-voice-left"><div class="wa-uploading-ring"><i class="fas fa-times"></i></div></div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top"><div class="wa-uploading-dots"></div></div>
@@ -154,7 +154,7 @@ function renderBubble(m) {
                 </div>
             </div>`;
         } else if (failed) {
-            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#dcf8c6' : '#fff'};">
+            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#d9fdd3' : '#fff'};">
                 <div class="wa-voice-left"><div class="wa-failed-ring" onclick="retryUpload('${m.id}')"><i class="fas fa-redo"></i></div></div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top"><div class="wa-uploading-dots" style="opacity:0.3;"></div></div>
@@ -164,7 +164,7 @@ function renderBubble(m) {
                 </div>
             </div>`;
         } else if (m.file_url) {
-            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#dcf8c6' : '#fff'};">
+            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#d9fdd3' : '#fff'};">
                 <div class="wa-voice-left"><img src="${riderAvatar}" class="wa-voice-avatar"><div class="wa-voice-mic-badge"><i class="fas fa-microphone"></i></div></div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top">
@@ -932,6 +932,7 @@ function selectAllMessages() {
     cache.forEach(m => selectedIds.add(m.id));
     document.getElementById('selectionBar').classList.remove('hidden');
     document.getElementById('headerInfo').style.display = 'none';
+    document.getElementById('headerActions').style.display = 'none';   // 👈 YE LINE NAYI HAI
     updateSelectionUI();
     renderAll(cache);
 }
@@ -940,9 +941,26 @@ function deleteOne() {
     const id = pendingMsgId; closeActionSheet();
     showConfirm('Delete message?', 'This will remove it.', async () => { await _supabase.from('order_chats').delete().eq('id', id); writeCache(readCache().filter(m => m.id !== id)); document.querySelector(`[data-mid="${id}"]`)?.remove(); });
 }
-function startSelection() { selectionMode = true; selectedIds.clear(); if(pendingMsgId) selectedIds.add(pendingMsgId); closeActionSheet(); document.getElementById('selectionBar').classList.remove('hidden'); document.getElementById('headerInfo').style.display = 'none'; updateSelectionUI(); renderAll(readCache()); }
-function cancelSelection() { selectionMode = false; selectedIds.clear(); document.getElementById('selectionBar').classList.add('hidden'); document.getElementById('headerInfo').style.display = ''; renderAll(readCache()); }
-function updateSelectionUI() { document.getElementById('selectionCount').textContent = selectedIds.size + ' selected'; }
+function startSelection() { 
+    selectionMode = true; 
+    selectedIds.clear(); 
+    if(pendingMsgId) selectedIds.add(pendingMsgId); 
+    closeActionSheet(); 
+    document.getElementById('selectionBar').classList.remove('hidden'); 
+    document.getElementById('headerInfo').style.display = 'none'; 
+    document.getElementById('headerActions').style.display = 'none';   // 👈 YE LINE NAYI HAI
+    updateSelectionUI(); 
+    renderAll(readCache()); 
+}
+function cancelSelection() { 
+    selectionMode = false; 
+    selectedIds.clear(); 
+    document.getElementById('selectionBar').classList.add('hidden'); 
+    document.getElementById('headerInfo').style.display = 'flex'; 
+    document.getElementById('headerActions').style.display = 'flex';   // 👈 YE LINE NAYI HAI
+    renderAll(readCache()); 
+}
+function updateSelectionUI() { document.getElementById('selectionCount').textContent = selectedIds.size; }
 function deleteSelected() {
     if(!selectedIds.size) return; const ids = Array.from(selectedIds);
     showConfirm(`Delete ${ids.length} message(s)?`, 'Remove them?', async () => { await _supabase.from('order_chats').delete().in('id', ids); writeCache(readCache().filter(m => !selectedIds.has(m.id))); ids.forEach(id => document.querySelector(`[data-mid="${id}"]`)?.remove()); cancelSelection(); });
@@ -988,7 +1006,16 @@ function fitViewport() {
 if (window.visualViewport) { visualViewport.addEventListener('resize', fitViewport); visualViewport.addEventListener('scroll', fitViewport); }
 window.addEventListener('resize', fitViewport);
 fitViewport();
-async function getOrderInfo() { const { data } = await _supabase.from('orders').select('customer_name').eq('id', orderId).single(); if (data) document.getElementById('headerTitle').innerText = data.customer_name; }
+async function getOrderInfo() {
+    const { data } = await _supabase.from('orders').select('customer_name').eq('id', orderId).single();
+    if (data && data.customer_name) {
+        document.getElementById('headerTitle').innerText = data.customer_name;
+        // WhatsApp-style avatar with initial
+        const initial = data.customer_name.trim().charAt(0).toUpperCase() || 'C';
+        document.getElementById('headerAvatar').src =
+            `https://ui-avatars.com/api/?name=${encodeURIComponent(initial)}&background=128c7e&color=fff&bold=true`;
+    }
+}
 getOrderInfo(); loadMessages();
 
 // ===== WhatsApp extras =====
@@ -1159,3 +1186,21 @@ getOrderInfo(); loadMessages();
   window.addEventListener('offline', () => setPresence(false));
   setPresence(false);
 })();
+
+/* ===== WhatsApp-style toast ===== */
+function showWaToast(msg) {
+    let t = document.getElementById('waToast');
+    if (!t) {
+        t = document.createElement('div');
+        t.id = 'waToast';
+        t.style.cssText = `position:fixed;bottom:90px;left:50%;transform:translateX(-50%);
+            background:#111b21;color:#fff;padding:10px 18px;border-radius:20px;
+            font-size:13px;z-index:9999;box-shadow:0 4px 12px rgba(0,0,0,0.3);
+            opacity:0;transition:opacity 0.25s;pointer-events:none;`;
+        document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.style.opacity = '1';
+    clearTimeout(t._t);
+    t._t = setTimeout(() => { t.style.opacity = '0'; }, 2000);
+}
