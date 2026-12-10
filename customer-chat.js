@@ -738,13 +738,14 @@ function openEditorFromViewer() {
         history.pushState({ modal: 'editor', depth: 2 }, '');
     });
 }
-function openEditorForPreview() {
+function openEditorForPreview(initialTool = 'pen') {
     if (!previewFile) return;
     document.getElementById('imagePreviewModal').classList.add('hidden');
-    openEditorForFile(previewFile);
+    openEditorForFile(previewFile, initialTool);
     history.pushState({ modal: 'editor', depth: 2 }, '');
 }
-function openEditorForFile(file) {
+
+function openEditorForFile(file, initialTool = 'pen') {
     const reader = new FileReader();
     reader.onload = e => {
         const img = new Image();
@@ -764,7 +765,10 @@ function openEditorForFile(file) {
             document.getElementById('imageEditor').classList.remove('hidden');
             document.getElementById('colorPicker').value = '#00a884';
             document.getElementById('brushSize').value = 5;
-            setEditorTool('pen');
+            
+            // ✅ Yahan hum select karte hain ke kaunsa tool khule
+            setEditorTool(initialTool); 
+            
             attachEditorEvents();
             attachCropEvents();
             setTimeout(() => updateCropBoxUI(), 100);
