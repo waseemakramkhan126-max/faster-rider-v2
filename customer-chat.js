@@ -983,3 +983,160 @@ function pickFile(accept) { document.getElementById('attachMenu').classList.add(
 if (window.visualViewport) { window.visualViewport.addEventListener('resize', () => { const f = document.querySelector('footer'); const off = window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop; f.style.transform = `translateY(-${off > 0 ? off : 0}px)`; }); }
 async function getOrderInfo() { const { data } = await _supabase.from('orders').select('customer_name').eq('id', orderId).single(); if (data) document.getElementById('headerTitle').innerText = data.customer_name; }
 getOrderInfo(); loadMessages();
+
+// ===== WhatsApp extras =====
+(function () {
+  const $ = id => document.getElementById(id);
+  const box = $('chatBox');
+  const findMsg = id => readCache().find(m => String(m.id) === String(id));
+  const RX = /^\u2060R:([^:]+):([^\u2060]*)\u2060\n/;
+  const stripReply = t => String(t || '').replace(RX, '');
+  let replyTo = null, observer;
+
+  // Date chips, tails, links, reply quotes
+  function dayLabel(d) {
+    const t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
+    if (d.toDateString() === t.toDateString()) return 'Today';
+    if (d.toDateString() === y.toDateString()) return 'Yesterday';
+    return d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  function enhance(t) {
+    let raw = t.textContent, q = '';
+    const m = raw.match(RX);
+    if (m) { raw = raw.replace(RX, ''); q = `<div class="reply-quote" data-rid="${escapeHtml(m[1])}">${escapeHtml(m[2])}</div>`; }
+    const html = escapeHtml(raw).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+    t.innerHTML = html;
+    if (q) t.insertAdjacentHTML('beforebegin', q);
+  }
+  function decorate() {
+    observer.disconnect();
+    const map = new Map(readCache().map(m => [String(m.id), m]));
+    box.querySelectorAll('.date-chip').forEach(e => e.remove());
+    let lastDay = '', lastSender = null;
+    box.querySelectorAll('.bubble[data-mid]').forEach(b => {
+      const m = map.get(b.dataset.mid);
+      const d = m && m.created_at ? new Date(m.created_at) : new Date();
+      if (d.toDateString() !== lastDay) {
+        const c = document.createElement('div'); c.className = 'date-chip'; c.textContent = dayLabel(d);
+        b.before(c); lastDay = d.toDateString(); lastSender = null;
+      }
+      const s = m ? m.sender_phone : riderPhone;
+      b.classList.toggle('tail', s !== lastSender); lastSender = s;
+      const t = b.querySelector('.bubble-text');
+      if (t && !t.dataset.d) { t.dataset.d = 1; enhance(t); }
+    });
+    observer.observe(box, { childList: true, subtree: true });
+  }
+  observer = new MutationObserver(() => { requestAnimationFrame(decorate); markSeen(); });
+  observer.observe(box, { childList: true, subtree: true });
+
+  // Smart scroll
+  const _ap = appendBubble;
+  appendBubble = function (m) {
+    const prev = box.scrollTop;
+    const near = box.scrollHeight - box.scrollTop - box.clientHeight < 150 || m.sender_phone === riderPhone;
+    _ap(m); if (!near) box.scrollTop = prev;
+  };
+  const fab = document.createElement('button');
+  fab.id = 'scrollDown'; fab.innerHTML = '<i class="fas fa-chevron-down"></i>';
+  fab.onclick = () => box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+  document.body.appendChild(fab);
+  box.addEventListener('scroll', () => fab.classList.toggle('show', box.scrollHeight - box.scrollTop - box.clientHeight > 300));
+
+  // Seen (blue ticks)
+  let ms;
+  function markSeen() {
+    clearTimeout(ms);
+    ms = setTimeout(() => {
+      if (document.hidden || !orderId) return;
+      _supabase.from('order_chats').update({ status: 'seen' }).eq('order_id', orderId)
+        .neq('sender_phone', riderPhone).neq('status', 'seen').then(() => {});
+    }, 600);
+  }
+  document.addEventListener('visibilitychange', markSeen);
+
+  // Reply
+  const footer = $('mainFooter');
+  const bar = document.createElement('div'); bar.id = 'replyBar'; bar.style.display = 'none';
+  footer.before(bar);
+  function setReply(id) {
+    const m = findMsg(id); if (!m) return;
+    const label = { image: '📷 Photo', video: '🎥 Video', voice: '🎤 Voice message', document: '📄 ' + (m.message || 'Document') }[m.type];
+    const preview = (label || stripReply(m.message)).replace(/[\n\u2060]/g, ' ').slice(0, 60);
+    replyTo = { id: m.id, preview };
+    bar.innerHTML = `<div class="rtxt"><b>${m.sender_phone === riderPhone ? 'You' : 'Customer'}</b><br>${escapeHtml(preview)}</div><button><i class="fas fa-times"></i></button>`;
+    bar.querySelector('button').onclick = clearReply;
+    bar.style.display = 'flex'; $('msgInp').focus();
+  }
+  function clearReply() { replyTo = null; bar.style.display = 'none'; }
+  const _sm = sendMsg;
+  sendMsg = async function (type, c = '', u = null) {
+    if (type === 'text' && replyTo) {
+      const inp = $('msgInp');
+      if (inp.value.trim()) inp.value = `\u2060R:${replyTo.id}:${replyTo.preview}\u2060\n` + inp.value.trim();
+      clearReply();
+    }
+    return _sm(type, c, u);
+  };
+  box.addEventListener('click', e => {
+    const q = e.target.closest('.reply-quote'); if (!q) return;
+    const t = box.querySelector(`[data-mid="${q.dataset.rid}"]`);
+    if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1400); }
+  });
+  let sx, sy, sb, dx;
+  box.addEventListener('touchstart', e => { sb = e.target.closest('.bubble[data-mid]'); if (!sb) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; }, { passive: true });
+  box.addEventListener('touchmove', e => {
+    if (!sb || selectionMode) return;
+    dx = e.touches[0].clientX - sx;
+    if (Math.abs(e.touches[0].clientY - sy) > 30 || dx < 0) return;
+    sb.style.transform = `translateX(${Math.min(dx, 70)}px)`;
+  }, { passive: true });
+  box.addEventListener('touchend', () => {
+    if (!sb) return;
+    sb.style.transform = ''; if (dx > 60 && !String(sb.dataset.mid).startsWith('tmp_')) setReply(sb.dataset.mid);
+    sb = null;
+  });
+  const sheet = document.querySelector('#msgActionSheet .action-sheet');
+  sheet.insertAdjacentHTML('afterbegin', '<button class="action-item" id="actReply"><i class="fas fa-reply"></i> Reply</button><button class="action-item" id="actCopy"><i class="fas fa-copy"></i> Copy</button>');
+  $('actReply').onclick = () => { const id = pendingMsgId; closeActionSheet(); setReply(id); };
+  $('actCopy').onclick = () => {
+    const m = findMsg(pendingMsgId); closeActionSheet();
+    if (m) navigator.clipboard.writeText(m.type === 'text' ? stripReply(m.message) : (m.file_url || ''));
+  };
+
+  // Emoji panel + Enter to send
+  const panel = document.createElement('div'); panel.id = 'emojiPanel';
+  '😀 😁 😂 🤣 😊 😍 😘 😎 🤔 😢 😭 😡 👍 👎 🙏 👌 ✌️ 🤝 👏 🙌 💪 ❤️ 💔 🔥 🎉 ✅ ❌ ⭐ 🚴 🏍️ 📦 📍 ⏰ 💰 🍔 🍕 ☕ 😅 🙂 😴 🤗 😇 🥳 😬 🤷 👋 🫡'.split(' ').forEach(e => {
+    const b = document.createElement('button'); b.textContent = e;
+    b.onclick = () => { const i = $('msgInp'); i.value += e; i.focus(); toggleButtons(); };
+    panel.appendChild(b);
+  });
+  footer.before(panel);
+  const eb = document.createElement('button'); eb.className = 'footer-icon-btn'; eb.style.padding = '8px 8px 8px 0';
+  eb.innerHTML = '<i class="far fa-smile"></i>';
+  eb.onclick = () => panel.classList.toggle('show');
+  document.querySelector('.msg-input-wrapper').prepend(eb);
+  $('msgInp').addEventListener('focus', () => panel.classList.remove('show'));
+  $('msgInp').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 700) { e.preventDefault(); sendMsg('text'); }
+  });
+
+  // Typing + online
+  let tt, lastTyping = 0;
+  const ch = _supabase.channel('chatroom-' + orderId, { config: { presence: { key: riderPhone } } });
+  function setPresence(typing) {
+    const others = Object.keys(ch.presenceState()).filter(k => k !== riderPhone);
+    $('statusText').textContent = typing ? 'typing...' : (others.length ? 'Online' : 'Offline');
+    $('statusDot').classList.toggle('status-online', others.length > 0);
+  }
+  ch.on('broadcast', { event: 'typing' }, ({ payload }) => {
+    if (payload.from === riderPhone) return;
+    setPresence(true); clearTimeout(tt); tt = setTimeout(() => setPresence(false), 2500);
+  }).on('presence', { event: 'sync' }, () => setPresence(false))
+    .subscribe(s => { if (s === 'SUBSCRIBED') ch.track({ t: Date.now() }); });
+  $('msgInp').addEventListener('input', () => {
+    if (Date.now() - lastTyping > 1500) { lastTyping = Date.now(); ch.send({ type: 'broadcast', event: 'typing', payload: { from: riderPhone } }); }
+  });
+
+  decorate(); markSeen();
+})();
