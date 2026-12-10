@@ -557,47 +557,64 @@ function capturePhoto() {
 //  Preview, Viewer & Document
 // ================================================================
 function handleFilePick(input) {
-    const files = Array.from(input.files); input.value = '';
-    if (!files.length) return;
-    openMediaPreview(files[0]);
+    if (!input.files || !input.files.length) return;
+    const file = input.files[0];
+    openMediaPreview(file);
+    // File ko preview me bhejne ke baad reset karenge taake mobile me file na ghum ho
+    setTimeout(() => { try { input.value = ''; } catch (e) {} }, 1000);
 }
 
 function openMediaPreview(file) {
-    previewFile = file;
-    const type = getTypeFromFile(file);
-    const imgEl = document.getElementById('previewImg');
-    const docEl = document.getElementById('docPreviewImg');
+    try {
+        previewFile = file;
+        const type = getTypeFromFile(file);
+        const imgEl = document.getElementById('previewImg');
+        const docEl = document.getElementById('docPreviewImg');
+        const editBtns = document.getElementById('previewEditBtns'); // Plural ID use ki hai
 
-    if (type === 'image') {
-        imgEl.src = URL.createObjectURL(file);
-        imgEl.classList.remove('hidden');
-        docEl.classList.add('hidden');
-        document.getElementById('previewEditBtn').style.display = 'block';
-    } else if (type === 'document') {
-        imgEl.classList.add('hidden');
-        docEl.classList.remove('hidden');
-        document.getElementById('previewEditBtn').style.display = 'none';
+        if (type === 'image') {
+            imgEl.src = URL.createObjectURL(file);
+            imgEl.classList.remove('hidden');
+            docEl.classList.add('hidden');
+            if (editBtns) editBtns.style.display = 'flex';
+        } 
+        else if (type === 'video') {
+            const url = URL.createObjectURL(file);
+            imgEl.classList.add('hidden');
+            docEl.classList.remove('hidden');
+            if (editBtns) editBtns.style.display = 'none';
+            docEl.innerHTML = `<video src="${url}" controls playsinline style="max-width:100%; max-height:70vh; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,0.5);"></video>`;
+        } 
+        else if (type === 'document') {
+            imgEl.classList.add('hidden');
+            docEl.classList.remove('hidden');
+            if (editBtns) editBtns.style.display = 'none';
 
-        const fname = file.name;
-        let ext = fname.split('.').pop().toUpperCase();
-        if (ext.length > 4) ext = 'FILE';
-        let iconBg = ext === 'PDF' ? '#dc2626' : ext.includes('DOC') ? '#2563eb' : ext.includes('XLS') ? '#16a34a' : '#6b7280';
+            const fname = file.name;
+            let ext = fname.split('.').pop().toUpperCase();
+            if (ext.length > 4) ext = 'FILE';
+            let iconBg = ext === 'PDF' ? '#dc2626' : ext.includes('DOC') ? '#2563eb' : ext.includes('XLS') ? '#16a34a' : '#6b7280';
 
-        docEl.innerHTML = `<div style="text-align:center;">
-            <div style="width:80px;height:100px;background:${iconBg};border-radius:8px;display:flex;align-items:center;justify-content:center;color:white;font-size:20px;font-weight:bold;margin:0 auto 10px;box-shadow:0 4px 6px rgba(0,0,0,0.3);">
-                <span style="position:relative; z-index:1;">${ext}</span>
-            </div>
-            <p style="color:white;font-size:14px;font-weight:600;word-break:break-all;max-width:250px;margin:0 auto;">${escapeHtml(fname)}</p>
-            <p style="color:#9ca3af;font-size:12px;margin-top:4px;">${formatSize(file.size)} • ${ext}</p>
-        </div>`;
-    } else {
-        uploadAndSend(file, type);
-        return;
+            docEl.innerHTML = `<div style="text-align:center;">
+                <div style="width:80px;height:100px;background:${iconBg};border-radius:8px;display:flex;align-items:center;justify-content:center;color:white;font-size:20px;font-weight:bold;margin:0 auto 10px;box-shadow:0 4px 6px rgba(0,0,0,0.3);">
+                    <span style="position:relative; z-index:1;">${ext}</span>
+                </div>
+                <p style="color:white;font-size:14px;font-weight:600;word-break:break-all;max-width:250px;margin:0 auto;">${escapeHtml(fname)}</p>
+                <p style="color:#9ca3af;font-size:12px;margin-top:4px;">${formatSize(file.size)} • ${ext}</p>
+            </div>`;
+        } 
+        else {
+            uploadAndSend(file, type);
+            return;
+        }
+
+        document.getElementById('captionInput').value = '';
+        document.getElementById('imagePreviewModal').classList.remove('hidden');
+        history.pushState({ modal: 'preview', depth: 1 }, '');
+    } catch (e) {
+        console.error('Preview Error:', e);
+        showWaToast('Preview error: ' + e.message);
     }
-
-    document.getElementById('captionInput').value = '';
-    document.getElementById('imagePreviewModal').classList.remove('hidden');
-    history.pushState({ modal: 'preview', depth: 1 }, '');
 }
 
 function sendFromPreview() {
