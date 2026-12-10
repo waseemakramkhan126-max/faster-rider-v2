@@ -24,19 +24,43 @@ let confirmCb = null;
 let cameraStream = null;
 let cameraFacing = 'environment';
 
-let pendingUploads = {}; 
+let pendingUploads = {};
 let activeMediaUrl = null;
 let activeMediaType = null;
 
 // Editor State
-let editorState = { 
-    canvas: null, ctx: null, img: null, file: null, tool: 'pen', color: '#00a884', lineWidth: 5, 
+let editorState = {
+    canvas: null, ctx: null, img: null, file: null, tool: 'pen', color: '#00a884', lineWidth: 5,
     drawing: false, startX: 0, startY: 0, history: [],
-    isCropping: false, cropBox: {x: 0, y: 0, w: 100, h: 100} 
+    isCropping: false, cropBox: { x: 0, y: 0, w: 100, h: 100 }
 };
 
 // ================================================================
-//  📁 IndexedDB (Local File Cache - Saves Data)
+//  Toast helper
+// ================================================================
+function showWaToast(msg) {
+    const t = document.createElement('div');
+    t.textContent = msg;
+    t.style.cssText =
+        'position:fixed;bottom:90px;left:50%;transform:translateX(-50%);' +
+        'background:rgba(0,0,0,.85);color:#fff;padding:10px 18px;' +
+        'border-radius:20px;font-size:13px;z-index:99999;pointer-events:none;' +
+        'max-width:80%;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,.3);';
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 2000);
+}
+
+// ================================================================
+//  Back button
+// ================================================================
+function goBack() {
+    if (selectionMode) return cancelSelection();
+    if (history.length > 1) history.back();
+    else showWaToast('No previous page');
+}
+
+// ================================================================
+//  IndexedDB (Local File Cache)
 // ================================================================
 const DB_NAME = 'FasterRiderMedia';
 const DB_STORE = 'files';
@@ -86,26 +110,26 @@ async function getBlobFromDB(url) {
 const CACHE_KEY = 'chat_cache_' + orderId;
 const MAX_CACHE = 200;
 
-function readCache() { 
-    try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || []; } catch { return []; } 
+function readCache() {
+    try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || []; } catch { return []; }
 }
-function writeCache(arr) { 
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify(arr.slice(-MAX_CACHE))); } catch {} 
+function writeCache(arr) {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(arr.slice(-MAX_CACHE))); } catch {}
 }
-function lastTs(arr) { 
-    let mx = null; 
-    for (const m of arr) if (m.created_at && (!mx || m.created_at > mx)) mx = m.created_at; 
-    return mx; 
+function lastTs(arr) {
+    let mx = null;
+    for (const m of arr) if (m.created_at && (!mx || m.created_at > mx)) mx = m.created_at;
+    return mx;
 }
 function addTempToCache(msg) {
     let cache = readCache();
     if (!cache.some(m => m.id === msg.id)) { cache.push(msg); writeCache(cache); }
 }
-function removeTempFromCache(id) { 
-    writeCache(readCache().filter(m => m.id !== id)); 
+function removeTempFromCache(id) {
+    writeCache(readCache().filter(m => m.id !== id));
 }
 function cleanCacheOnLoad() {
-    let cache = readCache(); 
+    let cache = readCache();
     let changed = false;
     cache.forEach(m => {
         if ((m.status === 'uploading' || m.status === 'failed') && m.file_url && m.file_url.startsWith('blob:')) {
@@ -118,21 +142,21 @@ function cleanCacheOnLoad() {
 // ================================================================
 //  Utils
 // ================================================================
-function escapeHtml(s) { 
-    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); 
+function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-function formatSize(bytes) { 
-    if (!bytes) return '0 B'; 
-    if (bytes < 1024) return bytes + ' B'; 
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' kB'; 
-    return (bytes / (1024 * 1024)).toFixed(1) + ' MB'; 
+function formatSize(bytes) {
+    if (!bytes) return '0 B';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' kB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
-function getTypeFromFile(file) { 
-    const mime = file.type || ''; 
-    if (mime.startsWith('image/')) return 'image'; 
-    if (mime.startsWith('video/')) return 'video'; 
-    if (mime.startsWith('audio/')) return 'voice'; 
-    return 'document'; 
+function getTypeFromFile(file) {
+    const mime = file.type || '';
+    if (mime.startsWith('image/')) return 'image';
+    if (mime.startsWith('video/')) return 'video';
+    if (mime.startsWith('audio/')) return 'voice';
+    return 'document';
 }
 
 // ================================================================
@@ -141,19 +165,22 @@ function getTypeFromFile(file) {
 async function uploadToR2WithProgress(file, opts = {}) {
     const onProgress = opts.onProgress || (() => {});
     const estMs = Math.max(2000, (file.size / (1024 * 1024)) * 500);
-    const started = Date.now(); 
+    const started = Date.now();
     let realP = null;
-    const tick = setInterval(() => { 
-        if (realP !== null) { onProgress(realP); return; } 
-        onProgress(Math.min(92, ((Date.now() - started) / estMs) * 92)); 
+    const tick = setInterval(() => {
+        if (realP !== null) { onProgress(realP); return; }
+        onProgress(Math.min(92, ((Date.now() - started) / estMs) * 92));
     }, 200);
     try {
-        const url = await uploadToR2(file, 'chat-media', { idFolder: opts.idFolder, mediaType: opts.mediaType, maxSizeMB: opts.maxSizeMB, onProgress: (p) => { 
-            if (typeof p === 'number') realP = p; 
-            else if (p && typeof p.percent === 'number') realP = p.percent; 
-        } });
-        clearInterval(tick); 
-        onProgress(100); 
+        const url = await uploadToR2(file, 'chat-media', {
+            idFolder: opts.idFolder, mediaType: opts.mediaType, maxSizeMB: opts.maxSizeMB,
+            onProgress: (p) => {
+                if (typeof p === 'number') realP = p;
+                else if (p && typeof p.percent === 'number') realP = p.percent;
+            }
+        });
+        clearInterval(tick);
+        onProgress(100);
         saveBlobToDB(url, file);
         return url;
     } catch (e) { clearInterval(tick); throw e; }
@@ -181,20 +208,22 @@ function renderBubble(m) {
     let mediaHtml = '';
     let showText = m.message && m.type !== 'document' && m.type !== 'voice';
 
+    // ─── VOICE ───────────────────────────────────
     if (m.type === 'voice') {
-        showText = false; 
+        showText = false;
         if (uploading) {
             mediaHtml = `<div class="wa-voice-bubble"><div class="w-10 h-10 rounded-full border-2 border-[#00a884] border-t-transparent animate-spin"></div><div class="flex-1"><div class="h-4 bg-gray-200 rounded w-3/4 mb-2"></div><div class="h-3 bg-gray-200 rounded w-1/2"></div></div></div>`;
         } else if (failed) {
-            mediaHtml = `<div class="wa-voice-bubble" onclick="retryUpload('${m.id}')"><div class="w-10 h-10 rounded-full border-2 border-red-500 flex items-center justify-center text-red-500"><i class="fas fa-redo"></i></div><div class="flex-1 text-red-500 text-sm font-semibold">Tap to resend</div></div>`;
+            mediaHtml = `<div class="wa-voice-bubble" data-retry-id="${escapeHtml(m.id)}" onclick="retryUpload(this.dataset.retryId)"><div class="w-10 h-10 rounded-full border-2 border-red-500 flex items-center justify-center text-red-500"><i class="fas fa-redo"></i></div><div class="flex-1 text-red-500 text-sm font-semibold">Tap to resend</div></div>`;
         } else if (m.file_url) {
+            const urlAttr = escapeHtml(m.file_url);
             mediaHtml = `<div class="wa-voice-bubble">
                 <div class="wa-voice-left"><img src="${riderAvatar}" class="wa-voice-avatar"><div class="wa-voice-mic-badge"><i class="fas fa-microphone"></i></div></div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top">
-                        <button class="wa-play-btn" onclick="toggleAudio(this, '${m.file_url}')"><i class="fas fa-play"></i></button>
-                        <button class="wa-speed-btn" onclick="toggleSpeed(this, '${m.file_url}')">1x</button>
-                        <div class="wa-waveform" onclick="seekAudio(event, '${m.file_url}')">
+                        <button class="wa-play-btn" data-url="${urlAttr}" onclick="toggleAudio(this, this.dataset.url)"><i class="fas fa-play"></i></button>
+                        <button class="wa-speed-btn" data-url="${urlAttr}" onclick="toggleSpeed(this, this.dataset.url)">1x</button>
+                        <div class="wa-waveform" data-url="${urlAttr}" onclick="seekAudio(event, this.dataset.url)">
                             <div class="wa-waveform-bg"></div><div class="wa-waveform-progress"></div><div class="wa-waveform-dot"></div>
                         </div>
                     </div>
@@ -202,45 +231,62 @@ function renderBubble(m) {
                 </div>
             </div>`;
         }
-    } 
+    }
+    // ─── TEXT FAILED ─────────────────────────────
+    else if (failed && m.type === 'text') {
+        showText = true;
+        metaHtml = `<span style="color:#dc2626;cursor:pointer;font-weight:600;" data-retry-text="${escapeHtml(m.id)}" onclick="retryTextSend(this.dataset.retryText)"><i class="fas fa-redo"></i> Retry</span>`;
+    }
+    // ─── MEDIA FAILED ────────────────────────────
     else if (failed) {
-        showText = false; 
-        mediaHtml = `<div class="p-3 text-center text-red-500 text-xs cursor-pointer border border-red-200 rounded bg-red-50" onclick="retryUpload('${m.id}')"><i class="fas fa-exclamation-triangle text-xl mb-1"></i><br>Upload failed. Tap to retry.</div>`;
-    } 
+        showText = false;
+        mediaHtml = `<div class="p-3 text-center text-red-500 text-xs cursor-pointer border border-red-200 rounded bg-red-50" data-retry-id="${escapeHtml(m.id)}" onclick="retryUpload(this.dataset.retryId)"><i class="fas fa-exclamation-triangle text-xl mb-1"></i><br>Upload failed. Tap to retry.</div>`;
+    }
+    // ─── UPLOADING ───────────────────────────────
     else if (uploading && m.type !== 'text') {
         if (m.file_url && m.type === 'image') {
             mediaHtml = `<div class="media-container"><img src="${m.file_url}" class="bubble-media" style="opacity:0.7;"><div class="wa-spinner-overlay"><div class="wa-spinner"></div></div></div>`;
         } else {
             mediaHtml = `<div class="media-container"><div class="wa-spinner"></div></div>`;
         }
-    } 
+    }
+    // ─── IMAGE ───────────────────────────────────
     else if (m.type === 'image' && m.file_url) {
         mediaHtml = `<div class="media-container">
-            <img src="${m.file_url}" class="bubble-media" loading="lazy" onclick="openFullScreenImage('${m.file_url}', 'image')"
-                 onload="this.parentElement.querySelector('.wa-spinner-overlay')?.remove()" onerror="this.parentElement.innerHTML='<div class=\\'p-2 text-center text-xs text-gray-500\\'>Image not loaded.</div>'">
+            <img src="${escapeHtml(m.file_url)}" class="bubble-media" loading="lazy"
+                 data-url="${escapeHtml(m.file_url)}"
+                 onclick="openFullScreenImage(this.dataset.url, 'image')"
+                 onload="this.parentElement.querySelector('.wa-spinner-overlay')?.remove()"
+                 onerror="this.parentElement.querySelector('.wa-spinner-overlay')?.remove()">
             <div class="wa-spinner-overlay"><div class="wa-spinner"></div></div>
         </div>`;
-    } 
+    }
+    // ─── VIDEO (spinner removed on metadata) ─────
     else if (m.type === 'video' && m.file_url) {
         mediaHtml = `<div class="media-container">
-            <video controls preload="metadata" src="${m.file_url}" class="bubble-media" onloadeddata="this.parentElement.querySelector('.wa-spinner-overlay')?.remove()"></video>
+            <video controls preload="metadata" src="${escapeHtml(m.file_url)}" class="bubble-media"
+                   onloadedmetadata="this.parentElement.querySelector('.wa-spinner-overlay')?.remove()"
+                   onerror="this.parentElement.querySelector('.wa-spinner-overlay')?.remove()"></video>
             <div class="wa-spinner-overlay"><div class="wa-spinner"></div></div>
         </div>`;
-    } 
+    }
+    // ─── DOCUMENT (data-attr escaping) ───────────
     else if (m.type === 'document' && m.file_url) {
         const fname = m.message || 'Document.pdf';
         let ext = fname.split('.').pop().toUpperCase();
         if (ext.length > 4) ext = 'FILE';
-        
         let iconBg = '#6b7280';
         if (ext === 'PDF') iconBg = '#dc2626';
         else if (ext === 'DOC' || ext === 'DOCX') iconBg = '#2563eb';
         else if (ext === 'XLS' || ext === 'XLSX') iconBg = '#16a34a';
         else if (ext === 'ZIP' || ext === 'RAR') iconBg = '#d97706';
 
-        mediaHtml = `<div class="wa-doc-bubble" onclick="openDocumentPreview('${m.file_url}', '${escapeHtml(fname)}')">
-            <div class="wa-doc-icon" style="background: ${iconBg}">
-                <span style="position:relative; z-index:1;">${ext}</span>
+        mediaHtml = `<div class="wa-doc-bubble"
+            data-doc-url="${escapeHtml(m.file_url)}"
+            data-doc-name="${escapeHtml(fname)}"
+            onclick="openDocumentPreview(this.dataset.docUrl, this.dataset.docName)">
+            <div class="wa-doc-icon" style="background:${iconBg}">
+                <span style="position:relative;z-index:1;">${ext}</span>
             </div>
             <div class="wa-doc-info">
                 <div class="wa-doc-name">${escapeHtml(fname)}</div>
@@ -252,43 +298,88 @@ function renderBubble(m) {
     const checkbox = selectionMode ? '<div class="select-checkbox"></div>' : '';
     const outerMetaHtml = (m.type === 'voice') ? '' : `<div class="bubble-meta">${metaHtml}</div>`;
 
-    return `<div data-mid="${m.id}" data-type="${m.type || 'text'}" class="${isMe ? 'bubble-out' : 'bubble-in'} bubble${sel}${failed ? ' failed' : ''}">
+    return `<div data-mid="${escapeHtml(m.id)}" data-type="${m.type || 'text'}" class="${isMe ? 'bubble-out' : 'bubble-in'} bubble${sel}${failed ? ' failed' : ''}">
         ${checkbox} ${mediaHtml} ${showText ? `<p class="bubble-text">${escapeHtml(m.message)}</p>` : ''} ${outerMetaHtml}
     </div>`;
 }
 
-function renderAll(arr) { 
-    const box = document.getElementById('chatBox'); 
-    box.innerHTML = arr.map(renderBubble).join(''); 
-    box.scrollTop = box.scrollHeight; 
+function renderAll(arr) {
+    const box = document.getElementById('chatBox');
+    box.innerHTML = arr.map(renderBubble).join('');
+    box.scrollTop = box.scrollHeight;
 }
-function appendBubble(m) { 
-    const box = document.getElementById('chatBox'); 
-    box.insertAdjacentHTML('beforeend', renderBubble(m)); 
-    box.scrollTop = box.scrollHeight; 
+function appendBubble(m) {
+    const box = document.getElementById('chatBox');
+    box.insertAdjacentHTML('beforeend', renderBubble(m));
+    box.scrollTop = box.scrollHeight;
 }
 
 // ================================================================
-//  UPLOAD & RETRY
+//  RETRY
 // ================================================================
 function retryUpload(tempId) {
     const p = pendingUploads[tempId];
-    if (!p) return alert('File data lost. Please send again.');
+    if (!p) {
+        showWaToast('File data lost. Please send again.');
+        return;
+    }
     const b = document.querySelector(`[data-mid="${tempId}"]`);
-    if (b) b.outerHTML = renderBubble({ id: tempId, sender_phone: riderPhone, message: p.caption, type: p.type, file_url: p.localUrl, status: 'uploading', _fileSize: p.file.size, created_at: new Date().toISOString() });
+    if (b) b.outerHTML = renderBubble({
+        id: tempId, sender_phone: riderPhone, message: p.caption, type: p.type,
+        file_url: p.localUrl, status: 'uploading', _fileSize: p.file.size,
+        created_at: new Date().toISOString()
+    });
     let cache = readCache(); let idx = cache.findIndex(m => m.id === tempId);
-    if(idx > -1) { cache[idx].status = 'uploading'; writeCache(cache); }
+    if (idx > -1) { cache[idx].status = 'uploading'; writeCache(cache); }
     uploadAndSend(p.file, p.type, p.caption, tempId);
 }
 
+async function retryTextSend(id) {
+    const cache = readCache();
+    const msg = cache.find(m => m.id === id);
+    if (!msg || !msg.message) return;
+    document.querySelector(`[data-mid="${id}"]`)?.remove();
+    removeTempFromCache(id);
+
+    const tempId = 'tmp_' + Date.now();
+    const tempMsg = {
+        id: tempId, sender_phone: riderPhone, message: msg.message,
+        type: 'text', file_url: null, status: 'uploading',
+        created_at: new Date().toISOString()
+    };
+    appendBubble(tempMsg); addTempToCache(tempMsg);
+    try {
+        const { data, error } = await _supabase.from('order_chats').insert([{
+            order_id: orderId, sender_phone: riderPhone,
+            message: msg.message, type: 'text', file_url: null, status: 'sent'
+        }]).select().single();
+        if (error) throw error;
+        removeTempFromCache(tempId);
+        const c = readCache();
+        if (!c.some(m => m.id === data.id)) { c.push(data); writeCache(c); }
+        document.querySelector(`[data-mid="${tempId}"]`)?.remove();
+        appendBubble(data);
+    } catch (e) {
+        const b = document.querySelector(`[data-mid="${tempId}"]`);
+        if (b) b.outerHTML = renderBubble({ ...tempMsg, status: 'failed' });
+    }
+}
+
+// ================================================================
+//  UPLOAD & SEND
+// ================================================================
 async function uploadAndSend(file, type, caption = '', existingId = null) {
     const tempId = existingId || 'tmp_' + Date.now();
     const localUrl = (type === 'image' || type === 'video') ? URL.createObjectURL(file) : null;
-    pendingUploads[tempId] = { file, type, caption, localUrl }; 
-    
-    const tempMsg = { id: tempId, sender_phone: riderPhone, message: caption || file.name, type, file_url: localUrl, status: 'uploading', _fileSize: file.size, created_at: new Date().toISOString() };
+    pendingUploads[tempId] = { file, type, caption, localUrl };
+
+    const tempMsg = {
+        id: tempId, sender_phone: riderPhone, message: caption || file.name,
+        type, file_url: localUrl, status: 'uploading', _fileSize: file.size,
+        created_at: new Date().toISOString()
+    };
     if (!existingId) { appendBubble(tempMsg); addTempToCache(tempMsg); }
-    
+
     let retries = 3; let success = false; let url = null;
     while (retries > 0 && !success) {
         try {
@@ -303,19 +394,22 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
     if (success) {
         removeTempFromCache(tempId);
         delete pendingUploads[tempId];
-        
-        const { data, error } = await _supabase.from('order_chats').insert([{ order_id: orderId, sender_phone: riderPhone, message: caption || file.name, type, file_url: url, status: 'sent' }]).select().single();
-        
+
+        const { data, error } = await _supabase.from('order_chats').insert([{
+            order_id: orderId, sender_phone: riderPhone,
+            message: caption || file.name, type, file_url: url, status: 'sent'
+        }]).select().single();
+
         if (!error && data) {
-            const cache = readCache(); 
+            const cache = readCache();
             if (!cache.some(m => m.id === data.id)) { cache.push(data); writeCache(cache); }
-            
-            const oldBubble = document.querySelector(`[data-mid="${tempId}"]`);
+
             if (activeMediaUrl === localUrl) {
                 activeMediaUrl = url;
                 document.getElementById('fullScreenImage').src = url;
             }
 
+            const oldBubble = document.querySelector(`[data-mid="${tempId}"]`);
             if (oldBubble) {
                 if (type === 'image' || type === 'video') {
                     oldBubble.dataset.mid = data.id;
@@ -324,23 +418,27 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
                     const img = oldBubble.querySelector('.bubble-media');
                     if (img) {
                         img.style.opacity = '1';
-                        img.setAttribute('onclick', `openFullScreenImage('${url}', '${type}')`);
+                        img.setAttribute('data-url', url);
+                        img.setAttribute('onclick', `openFullScreenImage(this.dataset.url, '${type}')`);
                     }
                     const meta = oldBubble.querySelector('.bubble-meta');
-                    if (meta) meta.innerHTML = `${new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} <i class="fas fa-check"></i>`;
+                    if (meta) meta.innerHTML = `${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} <i class="fas fa-check"></i>`;
                 } else {
-                    oldBubble.outerHTML = renderBubble({...data, _fileSize: file.size});
+                    oldBubble.outerHTML = renderBubble({ ...data, _fileSize: file.size });
                 }
             } else {
-                appendBubble({...data, _fileSize: file.size});
+                appendBubble({ ...data, _fileSize: file.size });
             }
             if (localUrl) URL.revokeObjectURL(localUrl);
+        } else if (error) {
+            const b = document.querySelector(`[data-mid="${tempId}"]`);
+            if (b) b.outerHTML = renderBubble({ ...tempMsg, file_url: localUrl, status: 'failed' });
         }
     } else {
         const b = document.querySelector(`[data-mid="${tempId}"]`);
         if (b) b.outerHTML = renderBubble({ ...tempMsg, file_url: localUrl, status: 'failed' });
         let cache = readCache(); let idx = cache.findIndex(m => m.id === tempId);
-        if(idx > -1) { cache[idx].status = 'failed'; writeCache(cache); }
+        if (idx > -1) { cache[idx].status = 'failed'; writeCache(cache); }
     }
 }
 
@@ -366,44 +464,59 @@ async function loadMessages() {
                 writeCache(cache);
                 if (since) fresh.forEach(appendBubble); else renderAll(cache);
             }
-        } else if (!cache.length) document.getElementById('chatBox').innerHTML = '<p class="text-center text-xs text-gray-500 mt-4">No messages yet</p>';
+        } else if (!cache.length) {
+            document.getElementById('chatBox').innerHTML = '<p class="text-center text-xs text-gray-500 mt-4">No messages yet</p>';
+        }
     } catch (e) { console.error(e); }
 }
 
 async function sendMsg(type, content = '', fUrl = null) {
     if (type !== 'text') { await sendUploadedMedia(type, fUrl, content); return; }
-    const inp = document.getElementById('msgInp'); const text = content || inp.value.trim();
+    const inp = document.getElementById('msgInp');
+    const text = content || inp.value.trim();
     if (!text) return;
     const tempId = 'tmp_' + Date.now();
-    const tempMsg = { id: tempId, sender_phone: riderPhone, message: text, type: 'text', file_url: null, status: 'uploading', created_at: new Date().toISOString() };
+    const tempMsg = {
+        id: tempId, sender_phone: riderPhone, message: text, type: 'text',
+        file_url: null, status: 'uploading', created_at: new Date().toISOString()
+    };
     appendBubble(tempMsg); addTempToCache(tempMsg);
     inp.value = ''; inp.style.height = '44px'; toggleButtons();
-    
+
     try {
-        const { data, error } = await _supabase.from('order_chats').insert([{ order_id: orderId, sender_phone: riderPhone, message: text, type: 'text', file_url: null, status: 'sent' }]).select().single();
+        const { data, error } = await _supabase.from('order_chats').insert([{
+            order_id: orderId, sender_phone: riderPhone, message: text,
+            type: 'text', file_url: null, status: 'sent'
+        }]).select().single();
         if (error) throw error;
         const oldBubble = document.querySelector(`[data-mid="${tempId}"]`);
         removeTempFromCache(tempId);
-        const cache = readCache(); if (!cache.some(m => m.id === data.id)) { cache.push(data); writeCache(cache); }
-        
+        const cache = readCache();
+        if (!cache.some(m => m.id === data.id)) { cache.push(data); writeCache(cache); }
+
         if (oldBubble) {
             oldBubble.dataset.mid = data.id;
             const meta = oldBubble.querySelector('.bubble-meta');
-            if (meta) meta.innerHTML = `${new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} <i class="fas fa-check"></i>`;
+            if (meta) meta.innerHTML = `${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} <i class="fas fa-check"></i>`;
         } else appendBubble(data);
-    } catch (e) { 
-        const b = document.querySelector(`[data-mid="${tempId}"]`); if(b) b.classList.add('failed'); 
+    } catch (e) {
+        const b = document.querySelector(`[data-mid="${tempId}"]`);
+        if (b) b.outerHTML = renderBubble({ ...tempMsg, status: 'failed' });
         let cache = readCache(); let idx = cache.findIndex(m => m.id === tempId);
-        if(idx > -1) { cache[idx].status = 'failed'; writeCache(cache); }
+        if (idx > -1) { cache[idx].status = 'failed'; writeCache(cache); }
     }
 }
 
 async function sendUploadedMedia(type, url, messageText = '') {
     try {
-        const { data, error } = await _supabase.from('order_chats').insert([{ order_id: orderId, sender_phone: riderPhone, message: messageText, type, file_url: url, status: 'sent' }]).select().single();
+        const { data, error } = await _supabase.from('order_chats').insert([{
+            order_id: orderId, sender_phone: riderPhone, message: messageText,
+            type, file_url: url, status: 'sent'
+        }]).select().single();
         if (error) throw error;
-        const cache = readCache(); if (!cache.some(m => m.id === data.id)) { cache.push(data); writeCache(cache); appendBubble(data); }
-    } catch (e) { alert('Send failed: ' + e.message); }
+        const cache = readCache();
+        if (!cache.some(m => m.id === data.id)) { cache.push(data); writeCache(cache); appendBubble(data); }
+    } catch (e) { showWaToast('Send failed: ' + e.message); }
 }
 
 // ================================================================
@@ -416,18 +529,32 @@ async function openCamera() {
         cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: cameraFacing }, audio: false });
         document.getElementById('cameraVideo').srcObject = cameraStream;
         document.getElementById('cameraModal').classList.remove('hidden');
-    } catch (e) { document.getElementById('alertMsg').innerText = "Camera error: " + e.message; document.getElementById('chatAlertModal').classList.remove('hidden'); }
+    } catch (e) {
+        document.getElementById('alertMsg').innerText = "Camera error: " + e.message;
+        document.getElementById('chatAlertModal').classList.remove('hidden');
+    }
 }
-function closeCamera() { if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; } document.getElementById('cameraModal').classList.add('hidden'); }
-function switchCamera() { cameraFacing = cameraFacing === 'environment' ? 'user' : 'environment'; openCamera(); }
+function closeCamera() {
+    if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
+    document.getElementById('cameraModal').classList.add('hidden');
+}
+function switchCamera() {
+    cameraFacing = cameraFacing === 'environment' ? 'user' : 'environment';
+    openCamera();
+}
 function capturePhoto() {
-    const v = document.getElementById('cameraVideo'); const c = document.createElement('canvas');
-    c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
-    c.toBlob(blob => { const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' }); closeCamera(); openMediaPreview(file); }, 'image/jpeg', 0.92);
+    const v = document.getElementById('cameraVideo');
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0);
+    c.toBlob(blob => {
+        const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' });
+        closeCamera(); openMediaPreview(file);
+    }, 'image/jpeg', 0.92);
 }
 
 // ================================================================
-//  Preview, Viewer & Document Open
+//  Preview, Viewer & Document
 // ================================================================
 function handleFilePick(input) {
     const files = Array.from(input.files); input.value = '';
@@ -440,7 +567,7 @@ function openMediaPreview(file) {
     const type = getTypeFromFile(file);
     const imgEl = document.getElementById('previewImg');
     const docEl = document.getElementById('docPreviewImg');
-    
+
     if (type === 'image') {
         imgEl.src = URL.createObjectURL(file);
         imgEl.classList.remove('hidden');
@@ -450,7 +577,7 @@ function openMediaPreview(file) {
         imgEl.classList.add('hidden');
         docEl.classList.remove('hidden');
         document.getElementById('previewEditBtn').style.display = 'none';
-        
+
         const fname = file.name;
         let ext = fname.split('.').pop().toUpperCase();
         if (ext.length > 4) ext = 'FILE';
@@ -467,7 +594,7 @@ function openMediaPreview(file) {
         uploadAndSend(file, type);
         return;
     }
-    
+
     document.getElementById('captionInput').value = '';
     document.getElementById('imagePreviewModal').classList.remove('hidden');
     history.pushState({ modal: 'preview', depth: 1 }, '');
@@ -476,10 +603,13 @@ function openMediaPreview(file) {
 function sendFromPreview() {
     const caption = document.getElementById('captionInput').value.trim();
     const file = previewFile;
+    const previewSrc = document.getElementById('previewImg').src;
+
     document.getElementById('imagePreviewModal').classList.add('hidden');
-    previewFile = null; 
+    previewFile = null;
     if (history.state && history.state.depth) history.go(-history.state.depth);
-    
+    setTimeout(() => { if (previewSrc.startsWith('blob:')) URL.revokeObjectURL(previewSrc); }, 300);
+
     const type = getTypeFromFile(file);
     uploadAndSend(file, type, caption);
 }
@@ -488,11 +618,11 @@ function openDocumentPreview(url, name) {
     activeMediaUrl = url; activeMediaType = 'document';
     document.getElementById('fullScreenImage').classList.add('hidden');
     document.getElementById('viewerEditBtn').style.display = 'none';
-    
+
     const iframe = document.getElementById('docViewer');
     iframe.src = `https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`;
     iframe.classList.remove('hidden');
-    
+
     document.getElementById('imageViewerModal').classList.remove('hidden');
     history.pushState({ modal: 'viewer', depth: 1 }, '');
 }
@@ -506,29 +636,9 @@ function openFullScreenImage(url, type) {
     document.getElementById('viewerEditBtn').style.display = 'block';
     document.getElementById('imageViewerModal').classList.remove('hidden');
     history.pushState({ modal: 'viewer', depth: 1 }, '');
-    getBlobFromDB(url).then(b => { if (!b) fetch(url).then(r => r.blob()).then(blob => saveBlobToDB(url, blob)).catch(()=>{}); });
-}
-
-// 🚀 Native "Open With" logic
-async function openNativeDocument(url, filename) {
-    try {
-        let blob = await getBlobFromDB(url);
-        if (!blob) {
-            const r = await fetch(url);
-            blob = await r.blob();
-            saveBlobToDB(url, blob);
-        }
-        
-        const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
-        
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({ files: [file], title: filename });
-        } else {
-            window.open(url, '_blank');
-        }
-    } catch (e) {
-        window.open(url, '_blank');
-    }
+    getBlobFromDB(url).then(b => {
+        if (!b) fetch(url).then(r => r.blob()).then(blob => saveBlobToDB(url, blob)).catch(() => {});
+    });
 }
 
 // Download & Share
@@ -542,14 +652,14 @@ async function downloadMedia() {
             saveBlobToDB(activeMediaUrl, b);
         }
         const ext = (b.type.split('/')[1] || 'bin').split(';')[0];
-        const l = document.createElement('a'); 
-        l.href = URL.createObjectURL(b); 
-        l.download = `FR_${Date.now()}.${ext}`; 
-        document.body.appendChild(l); 
-        l.click(); 
+        const l = document.createElement('a');
+        l.href = URL.createObjectURL(b);
+        l.download = `FR_${Date.now()}.${ext}`;
+        document.body.appendChild(l);
+        l.click();
         document.body.removeChild(l);
         setTimeout(() => URL.revokeObjectURL(l.href), 1000);
-    } catch (e) { 
+    } catch (e) {
         window.open(activeMediaUrl, '_blank');
     }
 }
@@ -557,18 +667,15 @@ async function downloadMedia() {
 async function shareFileFromUrl(url, customName = null) {
     if (!url) throw new Error('No file URL');
     if (!navigator.share) throw new Error('Aapka browser share support nahi karta.');
-    
+
     let blob = await getBlobFromDB(url);
     if (!blob) {
         try {
             const r = await fetch(url);
-            if (r.ok) {
-                blob = await r.blob();
-                saveBlobToDB(url, blob);
-            }
+            if (r.ok) { blob = await r.blob(); saveBlobToDB(url, blob); }
         } catch (err) { console.warn('Blob fetch failed:', err); }
     }
-    
+
     if (blob && navigator.canShare) {
         try {
             const ext = (blob.type.split('/')[1] || 'bin').split(';')[0];
@@ -587,16 +694,16 @@ async function shareFileFromUrl(url, customName = null) {
 
 async function shareMedia() {
     if (!activeMediaUrl) return;
-    try { 
+    try {
         if (activeMediaType === 'document') {
             const msg = readCache().find(m => m.file_url === activeMediaUrl);
             await shareFileFromUrl(activeMediaUrl, msg ? msg.message : 'document');
         } else {
-            await shareFileFromUrl(activeMediaUrl); 
+            await shareFileFromUrl(activeMediaUrl);
         }
     } catch (e) {
         if (e.name === 'AbortError') return;
-        alert('Share nahi ho paya: ' + e.message + '\n\nAb file download ho rahi hai.');
+        showWaToast('Share failed. Downloading...');
         downloadMedia();
     }
 }
@@ -609,13 +716,13 @@ async function shareMessageAction() {
     try {
         if (msg.type === 'text') {
             if (navigator.share) await navigator.share({ title: 'Message', text: msg.message });
-            else { await navigator.clipboard.writeText(msg.message); alert('Text copy ho gaya!'); }
+            else { await navigator.clipboard.writeText(msg.message); showWaToast('Copied!'); }
         } else if (msg.file_url) {
             await shareFileFromUrl(msg.file_url, msg.message);
         }
     } catch (e) {
         if (e.name === 'AbortError') return;
-        alert('Share nahi ho paya: ' + e.message);
+        showWaToast('Share failed');
     }
 }
 
@@ -646,12 +753,13 @@ function openEditorForFile(file) {
             const r = Math.min(window.innerWidth / img.width, (window.innerHeight - 150) / img.height, 1);
             canvas.width = Math.round(img.width * r); canvas.height = Math.round(img.height * r);
             const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            
-            editorState = { 
-                canvas, ctx, img, file, tool: 'pen', color: '#00a884', lineWidth: 5, 
-                drawing: false, startX: 0, startY: 0, history: [ctx.getImageData(0, 0, canvas.width, canvas.height)],
-                isCropping: false, 
-                cropBox: {x: 0, y: 0, w: canvas.width, h: canvas.height}
+
+            editorState = {
+                canvas, ctx, img, file, tool: 'pen', color: '#00a884', lineWidth: 5,
+                drawing: false, startX: 0, startY: 0,
+                history: [ctx.getImageData(0, 0, canvas.width, canvas.height)],
+                isCropping: false,
+                cropBox: { x: 0, y: 0, w: canvas.width, h: canvas.height }
             };
             document.getElementById('imageEditor').classList.remove('hidden');
             document.getElementById('colorPicker').value = '#00a884';
@@ -659,9 +767,11 @@ function openEditorForFile(file) {
             setEditorTool('pen');
             attachEditorEvents();
             attachCropEvents();
-            setTimeout(() => updateCropBoxUI(), 100); 
-        }; img.src = e.target.result;
-    }; reader.readAsDataURL(file);
+            setTimeout(() => updateCropBoxUI(), 100);
+        };
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
 }
 
 function setEditorTool(tool) {
@@ -669,7 +779,7 @@ function setEditorTool(tool) {
     document.getElementById('toolPen').className = tool === 'pen' ? 'p-3 bg-white/20 rounded-full' : 'p-3';
     document.getElementById('toolText').className = tool === 'text' ? 'p-3 bg-white/20 rounded-full' : 'p-3';
     document.getElementById('toolCrop').className = tool === 'crop' ? 'p-3 bg-white/20 rounded-full' : 'p-3';
-    
+
     const cropOverlay = document.getElementById('editorCropOverlay');
     if (tool === 'crop') {
         editorState.isCropping = true;
@@ -705,9 +815,15 @@ function saveEditorAndPreview() {
         const croppedCanvas = document.createElement('canvas');
         croppedCanvas.width = cropBox.w; croppedCanvas.height = cropBox.h;
         croppedCanvas.getContext('2d').drawImage(canvas, cropBox.x, cropBox.y, cropBox.w, cropBox.h, 0, 0, cropBox.w, cropBox.h);
-        croppedCanvas.toBlob(blob => { file = new File([blob], 'edited.jpg', { type: 'image/jpeg' }); finishEditor(file); }, 'image/jpeg', 0.9);
+        croppedCanvas.toBlob(blob => {
+            file = new File([blob], 'edited.jpg', { type: 'image/jpeg' });
+            finishEditor(file);
+        }, 'image/jpeg', 0.9);
     } else {
-        editorState.canvas.toBlob(blob => { file = new File([blob], 'edited.jpg', { type: 'image/jpeg' }); finishEditor(file); }, 'image/jpeg', 0.9);
+        editorState.canvas.toBlob(blob => {
+            file = new File([blob], 'edited.jpg', { type: 'image/jpeg' });
+            finishEditor(file);
+        }, 'image/jpeg', 0.9);
     }
 }
 function finishEditor(file) {
@@ -720,32 +836,50 @@ function finishEditor(file) {
 }
 
 function attachEditorEvents() {
-    const canvas = editorState.canvas; 
+    const canvas = editorState.canvas;
     if (canvas._attached) return; canvas._attached = true;
     document.getElementById('colorPicker').oninput = (e) => editorState.color = e.target.value;
     document.getElementById('brushSize').oninput = (e) => editorState.lineWidth = parseInt(e.target.value);
-    
-    const getPos = e => { const r = canvas.getBoundingClientRect(); const p = e.touches ? e.touches[0] : e.changedTouches ? e.changedTouches[0] : e; return { x: (p.clientX - r.left) * (canvas.width / r.width), y: (p.clientY - r.top) * (canvas.height / r.height) }; };
-    
-    const start = e => { 
-        e.preventDefault(); if (editorState.isCropping) return; 
-        const pos = getPos(e); 
-        editorState.drawing = true; editorState.startX = pos.x; editorState.startY = pos.y; 
-        editorState.history.push(editorState.ctx.getImageData(0,0,canvas.width,canvas.height)); if(editorState.history.length>30) editorState.history.shift(); 
-        if(editorState.tool==='text'){ 
-            const t = prompt('Enter text:'); 
-            if(t){ const ctx=editorState.ctx; ctx.font='bold 24px sans-serif'; ctx.fillStyle=editorState.color; ctx.fillText(t,pos.x,pos.y); } 
-            editorState.drawing=false; return; 
-        } 
-        if(editorState.tool==='pen'){ 
-            const ctx=editorState.ctx; ctx.beginPath(); ctx.moveTo(pos.x,pos.y); ctx.strokeStyle=editorState.color; ctx.lineWidth=editorState.lineWidth; ctx.lineCap='round'; ctx.lineJoin='round'; 
-        } 
+
+    const getPos = e => {
+        const r = canvas.getBoundingClientRect();
+        const p = e.touches ? e.touches[0] : e.changedTouches ? e.changedTouches[0] : e;
+        return { x: (p.clientX - r.left) * (canvas.width / r.width), y: (p.clientY - r.top) * (canvas.height / r.height) };
     };
-    const move = e => { if(!editorState.drawing || editorState.isCropping) return; e.preventDefault(); const pos=getPos(e); if(editorState.tool==='pen'){ editorState.ctx.lineTo(pos.x,pos.y); editorState.ctx.stroke(); } };
+
+    const start = e => {
+        e.preventDefault(); if (editorState.isCropping) return;
+        const pos = getPos(e);
+        editorState.drawing = true; editorState.startX = pos.x; editorState.startY = pos.y;
+        editorState.history.push(editorState.ctx.getImageData(0, 0, canvas.width, canvas.height));
+        if (editorState.history.length > 30) editorState.history.shift();
+        if (editorState.tool === 'text') {
+            const t = prompt('Enter text:');
+            if (t) {
+                const ctx = editorState.ctx;
+                ctx.font = 'bold 24px sans-serif';
+                ctx.fillStyle = editorState.color;
+                ctx.fillText(t, pos.x, pos.y);
+            }
+            editorState.drawing = false; return;
+        }
+        if (editorState.tool === 'pen') {
+            const ctx = editorState.ctx;
+            ctx.beginPath(); ctx.moveTo(pos.x, pos.y);
+            ctx.strokeStyle = editorState.color; ctx.lineWidth = editorState.lineWidth;
+            ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        }
+    };
+    const move = e => {
+        if (!editorState.drawing || editorState.isCropping) return;
+        e.preventDefault();
+        const pos = getPos(e);
+        if (editorState.tool === 'pen') { editorState.ctx.lineTo(pos.x, pos.y); editorState.ctx.stroke(); }
+    };
     const end = () => { editorState.drawing = false; };
-    
+
     canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', move); canvas.addEventListener('mouseup', end); canvas.addEventListener('mouseleave', end);
-    canvas.addEventListener('touchstart', start, {passive:false}); canvas.addEventListener('touchmove', move, {passive:false}); canvas.addEventListener('touchend', end);
+    canvas.addEventListener('touchstart', start, { passive: false }); canvas.addEventListener('touchmove', move, { passive: false }); canvas.addEventListener('touchend', end);
 }
 
 function attachCropEvents() {
@@ -761,9 +895,11 @@ function attachCropEvents() {
         const p = e.touches ? e.touches[0] : e;
         startX = p.clientX; startY = p.clientY;
         startBox = { ...editorState.cropBox };
-        
-        document.addEventListener('mousemove', onMove, {passive: false}); document.addEventListener('mouseup', onEnd);
-        document.addEventListener('touchmove', onMove, {passive: false}); document.addEventListener('touchend', onEnd);
+
+        document.addEventListener('mousemove', onMove, { passive: false });
+        document.addEventListener('mouseup', onEnd);
+        document.addEventListener('touchmove', onMove, { passive: false });
+        document.addEventListener('touchend', onEnd);
     };
 
     const onMove = (e) => {
@@ -811,21 +947,26 @@ function attachCropEvents() {
     if (!overlay._attached) {
         overlay._attached = true;
         overlay.addEventListener('mousedown', (e) => onStart(e, null));
-        overlay.addEventListener('touchstart', (e) => onStart(e, null), {passive: false});
+        overlay.addEventListener('touchstart', (e) => onStart(e, null), { passive: false });
         handles.forEach(h => {
             const handleType = h.dataset.handle;
             h.addEventListener('mousedown', (e) => onStart(e, handleType));
-            h.addEventListener('touchstart', (e) => onStart(e, handleType), {passive: false});
+            h.addEventListener('touchstart', (e) => onStart(e, handleType), { passive: false });
         });
     }
 }
 
-function undoDraw() { if(editorState.history.length>1){ editorState.history.pop(); editorState.ctx.putImageData(editorState.history[editorState.history.length-1],0,0); } }
-function clearDraw() { 
-    const { ctx, canvas, img } = editorState; 
-    ctx.clearRect(0, 0, canvas.width, canvas.height); 
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height); 
-    editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)]; 
+function undoDraw() {
+    if (editorState.history.length > 1) {
+        editorState.history.pop();
+        editorState.ctx.putImageData(editorState.history[editorState.history.length - 1], 0, 0);
+    }
+}
+function clearDraw() {
+    const { ctx, canvas, img } = editorState;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    editorState.history = [ctx.getImageData(0, 0, canvas.width, canvas.height)];
 }
 
 // ================================================================
@@ -835,10 +976,10 @@ window.addEventListener('popstate', (e) => {
     document.getElementById('imageEditor').classList.add('hidden');
     document.getElementById('imageViewerModal').classList.add('hidden');
     document.getElementById('imagePreviewModal').classList.add('hidden');
-    
+
     document.getElementById('fullScreenImage').classList.remove('hidden');
     document.getElementById('docViewer').classList.add('hidden');
-    document.getElementById('docViewer').src = ''; 
+    document.getElementById('docViewer').src = '';
 
     if (e.state && e.state.modal === 'editor') {
         document.getElementById('imageEditor').classList.remove('hidden');
@@ -869,23 +1010,43 @@ async function startVoiceRecord() {
             isPaused = false;
             document.getElementById('pauseBtn').innerHTML = '<i class="fas fa-pause"></i>';
             recordingStart = Date.now();
-            const upd = () => { const s = Math.floor((Date.now() - recordingStart) / 1000); document.getElementById('recordingTime').innerText = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+            const upd = () => {
+                const s = Math.floor((Date.now() - recordingStart) / 1000);
+                document.getElementById('recordingTime').innerText = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+            };
             upd(); recordingTimer = setInterval(upd, 500);
-        } catch (e) { document.getElementById('alertMsg').innerText = "Mic error: " + e.message; document.getElementById('chatAlertModal').classList.remove('hidden'); }
+        } catch (e) {
+            document.getElementById('alertMsg').innerText = "Mic error: " + e.message;
+            document.getElementById('chatAlertModal').classList.remove('hidden');
+        }
     }
 }
 function togglePauseRecording() {
     if (!mediaRecorder) return;
     if (isPaused) {
-        mediaRecorder.resume(); recordingStart = Date.now() - (parseInt(document.getElementById('recordingTime').innerText.split(':')[0])*60000 + parseInt(document.getElementById('recordingTime').innerText.split(':')[1])*1000);
-        recordingTimer = setInterval(() => { const s = Math.floor((Date.now() - recordingStart) / 1000); document.getElementById('recordingTime').innerText = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, 500);
+        mediaRecorder.resume();
+        const parts = document.getElementById('recordingTime').innerText.split(':');
+        recordingStart = Date.now() - (parseInt(parts[0]) * 60000 + parseInt(parts[1]) * 1000);
+        recordingTimer = setInterval(() => {
+            const s = Math.floor((Date.now() - recordingStart) / 1000);
+            document.getElementById('recordingTime').innerText = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        }, 500);
         document.getElementById('pauseBtn').innerHTML = '<i class="fas fa-pause"></i>';
-    } else { mediaRecorder.pause(); clearInterval(recordingTimer); document.getElementById('pauseBtn').innerHTML = '<i class="fas fa-play"></i>'; }
+    } else {
+        mediaRecorder.pause(); clearInterval(recordingTimer);
+        document.getElementById('pauseBtn').innerHTML = '<i class="fas fa-play"></i>';
+    }
     isPaused = !isPaused;
 }
 function cancelRecording() {
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') { mediaRecorder.onstop = null; mediaRecorder.stop(); mediaRecorder.stream.getTracks().forEach(t => t.stop()); }
-    clearInterval(recordingTimer); document.getElementById('recordingBar').classList.add('hidden'); document.getElementById('mainFooter').classList.remove('hidden');
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.onstop = null;
+        mediaRecorder.stop();
+        mediaRecorder.stream.getTracks().forEach(t => t.stop());
+    }
+    clearInterval(recordingTimer);
+    document.getElementById('recordingBar').classList.add('hidden');
+    document.getElementById('mainFooter').classList.remove('hidden');
 }
 function stopAndSendRecording() {
     if (!mediaRecorder) return;
@@ -904,52 +1065,114 @@ window.audioStates = {};
 function toggleAudio(btn, url) {
     let audioData = window.audioStates[url];
     if (!audioData) {
-        const container = btn.closest('.wa-voice-bubble'); const playBtn = btn;
-        const waveProgress = container.querySelector('.wa-waveform-progress'); const waveDot = container.querySelector('.wa-waveform-dot');
+        const container = btn.closest('.wa-voice-bubble');
+        const playBtn = btn;
+        const waveProgress = container.querySelector('.wa-waveform-progress');
+        const waveDot = container.querySelector('.wa-waveform-dot');
         const durationSpan = container.querySelector('.wa-voice-duration');
         playBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>';
         const audio = new Audio(url);
         audioData = { audio, playBtn, waveProgress, waveDot, durationSpan, container };
         window.audioStates[url] = audioData;
-        audio.addEventListener('canplay', () => { playBtn.innerHTML = '<i class="fas fa-pause"></i>'; container.classList.add('playing'); audio.play(); });
-        audio.addEventListener('pause', () => { playBtn.innerHTML = '<i class="fas fa-play"></i>'; container.classList.remove('playing'); });
-        audio.addEventListener('ended', () => { playBtn.innerHTML = '<i class="fas fa-play"></i>'; container.classList.remove('playing'); waveProgress.style.width = '0%'; waveDot.style.left = '0%'; });
-        audio.addEventListener('timeupdate', () => { if (audio.duration && isFinite(audio.duration)) { const pct = (audio.currentTime / audio.duration) * 100; waveProgress.style.width = pct + '%'; waveDot.style.left = pct + '%'; } });
-        audio.addEventListener('loadedmetadata', () => { let dur = audio.duration; if (!isFinite(dur) || isNaN(dur)) dur = 0; const m = Math.floor(dur / 60); const s = Math.floor(dur % 60); durationSpan.textContent = `${m}:${s.toString().padStart(2, '0')}`; });
-        if (audio.duration === Infinity || isNaN(audio.duration)) { audio.currentTime = 1e101; audio.ontimeupdate = () => { audio.ontimeupdate = null; audio.currentTime = 0; audio.dispatchEvent(new Event('loadedmetadata')); }; }
+        audio.addEventListener('canplay', () => {
+            playBtn.innerHTML = '<i class="fas fa-pause"></i>';
+            container.classList.add('playing');
+            audio.play();
+        });
+        audio.addEventListener('pause', () => {
+            playBtn.innerHTML = '<i class="fas fa-play"></i>';
+            container.classList.remove('playing');
+        });
+        audio.addEventListener('ended', () => {
+            playBtn.innerHTML = '<i class="fas fa-play"></i>';
+            container.classList.remove('playing');
+            waveProgress.style.width = '0%'; waveDot.style.left = '0%';
+        });
+        audio.addEventListener('timeupdate', () => {
+            if (audio.duration && isFinite(audio.duration)) {
+                const pct = (audio.currentTime / audio.duration) * 100;
+                waveProgress.style.width = pct + '%'; waveDot.style.left = pct + '%';
+            }
+        });
+        audio.addEventListener('loadedmetadata', () => {
+            let dur = audio.duration;
+            if (!isFinite(dur) || isNaN(dur)) dur = 0;
+            const m = Math.floor(dur / 60);
+            const s = Math.floor(dur % 60);
+            durationSpan.textContent = `${m}:${s.toString().padStart(2, '0')}`;
+        });
+        if (audio.duration === Infinity || isNaN(audio.duration)) {
+            audio.currentTime = 1e101;
+            audio.ontimeupdate = () => {
+                audio.ontimeupdate = null;
+                audio.currentTime = 0;
+                audio.dispatchEvent(new Event('loadedmetadata'));
+            };
+        }
     } else {
         const { audio, playBtn, container } = audioData;
-        if (audio.paused) { audio.play(); playBtn.innerHTML = '<i class="fas fa-pause"></i>'; container.classList.add('playing'); }
-        else { audio.pause(); playBtn.innerHTML = '<i class="fas fa-play"></i>'; container.classList.remove('playing'); }
+        if (audio.paused) {
+            audio.play();
+            playBtn.innerHTML = '<i class="fas fa-pause"></i>';
+            container.classList.add('playing');
+        } else {
+            audio.pause();
+            playBtn.innerHTML = '<i class="fas fa-play"></i>';
+            container.classList.remove('playing');
+        }
     }
 }
 function seekAudio(e, url) {
-    e.stopPropagation(); const audioData = window.audioStates[url]; if (!audioData) return;
-    const { audio, waveProgress, waveDot } = audioData; const rect = e.currentTarget.getBoundingClientRect();
-    const p = e.touches ? e.touches[0] : e; const x = p.clientX - rect.left; const pct = Math.max(0, Math.min(1, x / rect.width));
-    if (audio.duration && isFinite(audio.duration)) { audio.currentTime = pct * audio.duration; waveProgress.style.width = (pct * 100) + '%'; waveDot.style.left = (pct * 100) + '%'; }
+    e.stopPropagation();
+    const audioData = window.audioStates[url]; if (!audioData) return;
+    const { audio, waveProgress, waveDot } = audioData;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const p = e.touches ? e.touches[0] : e;
+    const x = p.clientX - rect.left;
+    const pct = Math.max(0, Math.min(1, x / rect.width));
+    if (audio.duration && isFinite(audio.duration)) {
+        audio.currentTime = pct * audio.duration;
+        waveProgress.style.width = (pct * 100) + '%';
+        waveDot.style.left = (pct * 100) + '%';
+    }
 }
 function toggleSpeed(btn, url) {
     const audioData = window.audioStates[url]; if (!audioData) return;
-    const { audio } = audioData; let speed = parseFloat(btn.textContent);
+    const { audio } = audioData;
+    let speed = parseFloat(btn.textContent);
     speed = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1;
-    audio.playbackRate = speed; btn.textContent = speed + 'x';
+    audio.playbackRate = speed;
+    btn.textContent = speed + 'x';
 }
 
 // ================================================================
 //  Misc & Actions
 // ================================================================
-function showMsgActions(id, canEdit) { 
-    pendingMsgId = id; 
-    document.getElementById('actEdit').style.display = canEdit ? 'flex' : 'none'; 
-    document.getElementById('msgActionSheet').classList.remove('hidden'); 
+function showMsgActions(id, canEdit) {
+    pendingMsgId = id;
+    document.getElementById('actEdit').style.display = canEdit ? 'flex' : 'none';
+    document.getElementById('msgActionSheet').classList.remove('hidden');
 }
-function closeActionSheet() { document.getElementById('msgActionSheet').classList.add('hidden'); pendingMsgId = null; }
+function closeActionSheet() {
+    document.getElementById('msgActionSheet').classList.add('hidden');
+    pendingMsgId = null;
+}
 
 function editMessage() {
-    const id = pendingMsgId; closeActionSheet(); const cache = readCache(); const msg = cache.find(m => m.id === id); if (!msg) return;
-    const newText = prompt('Edit message:', msg.message); if (newText === null || !newText.trim() || newText.trim() === msg.message) return;
-    (async () => { const { data } = await _supabase.from('order_chats').update({ message: newText.trim() }).eq('id', id).select().single(); const i = cache.findIndex(m => m.id === id); if(i>=0){cache[i]=data; writeCache(cache); document.querySelector(`[data-mid="${id}"]`).outerHTML = renderBubble(data);} })();
+    const id = pendingMsgId; closeActionSheet();
+    const cache = readCache(); const msg = cache.find(m => m.id === id);
+    if (!msg) return;
+    const newText = prompt('Edit message:', msg.message);
+    if (newText === null || !newText.trim() || newText.trim() === msg.message) return;
+    (async () => {
+        const { data } = await _supabase.from('order_chats').update({ message: newText.trim() }).eq('id', id).select().single();
+        const i = cache.findIndex(m => m.id === id);
+        if (i >= 0) {
+            cache[i] = data; writeCache(cache);
+            const el = document.querySelector(`[data-mid="${id}"]`);
+            if (el) el.outerHTML = renderBubble(data);
+        }
+    })();
 }
 
 function selectAllMessages() {
@@ -967,75 +1190,161 @@ function selectAllMessages() {
 
 function deleteOne() {
     const id = pendingMsgId; closeActionSheet();
-    showConfirm('Delete message?', 'This will remove it.', async () => { await _supabase.from('order_chats').delete().eq('id', id); writeCache(readCache().filter(m => m.id !== id)); document.querySelector(`[data-mid="${id}"]`)?.remove(); });
+    showConfirm('Delete message?', 'This will remove it.', async () => {
+        await _supabase.from('order_chats').delete().eq('id', id);
+        writeCache(readCache().filter(m => m.id !== id));
+        document.querySelector(`[data-mid="${id}"]`)?.remove();
+    });
 }
-function startSelection() { 
-    selectionMode = true; 
-    selectedIds.clear(); 
-    if(pendingMsgId) selectedIds.add(pendingMsgId); 
-    closeActionSheet(); 
-    document.getElementById('selectionBar').classList.replace('hidden', 'flex'); 
-    document.getElementById('headerInfo').classList.add('hidden'); 
+function startSelection() {
+    selectionMode = true;
+    selectedIds.clear();
+    if (pendingMsgId) selectedIds.add(pendingMsgId);
+    closeActionSheet();
+    document.getElementById('selectionBar').classList.replace('hidden', 'flex');
+    document.getElementById('headerInfo').classList.add('hidden');
     document.getElementById('headerActions').classList.add('hidden');
-    updateSelectionUI(); 
-    renderAll(readCache()); 
+    updateSelectionUI();
+    renderAll(readCache());
 }
-function cancelSelection() { 
-    selectionMode = false; 
-    selectedIds.clear(); 
-    document.getElementById('selectionBar').classList.replace('flex', 'hidden'); 
-    document.getElementById('headerInfo').classList.remove('hidden'); 
-    document.getElementById('headerActions').classList.remove('hidden'); 
-    renderAll(readCache()); 
+function cancelSelection() {
+    selectionMode = false;
+    selectedIds.clear();
+    document.getElementById('selectionBar').classList.replace('flex', 'hidden');
+    document.getElementById('headerInfo').classList.remove('hidden');
+    document.getElementById('headerActions').classList.remove('hidden');
+    renderAll(readCache());
 }
-function updateSelectionUI() { document.getElementById('selectionCount').textContent = selectedIds.size; }
+function updateSelectionUI() {
+    document.getElementById('selectionCount').textContent = selectedIds.size;
+}
 function deleteSelected() {
-    if(!selectedIds.size) return; const ids = Array.from(selectedIds);
-    showConfirm(`Delete ${ids.length} message(s)?`, 'Remove them?', async () => { await _supabase.from('order_chats').delete().in('id', ids); writeCache(readCache().filter(m => !selectedIds.has(m.id))); ids.forEach(id => document.querySelector(`[data-mid="${id}"]`)?.remove()); cancelSelection(); });
+    if (!selectedIds.size) return;
+    const ids = Array.from(selectedIds);
+    showConfirm(`Delete ${ids.length} message(s)?`, 'Remove them?', async () => {
+        await _supabase.from('order_chats').delete().in('id', ids);
+        writeCache(readCache().filter(m => !selectedIds.has(m.id)));
+        ids.forEach(id => document.querySelector(`[data-mid="${id}"]`)?.remove());
+        cancelSelection();
+    });
 }
-function showConfirm(t, x, cb) { document.getElementById('confirmTitle').textContent = t; document.getElementById('confirmText').textContent = x; confirmCb = cb; document.getElementById('confirmModal').classList.remove('hidden'); }
-function closeConfirm() { document.getElementById('confirmModal').classList.add('hidden'); confirmCb = null; }
-document.getElementById('confirmOkBtn').onclick = () => { document.getElementById('confirmModal').classList.add('hidden'); if(confirmCb) confirmCb(); };
+function showConfirm(t, x, cb) {
+    document.getElementById('confirmTitle').textContent = t;
+    document.getElementById('confirmText').textContent = x;
+    confirmCb = cb;
+    document.getElementById('confirmModal').classList.remove('hidden');
+}
+function closeConfirm() {
+    document.getElementById('confirmModal').classList.add('hidden');
+    confirmCb = null;
+}
+document.getElementById('confirmOkBtn').onclick = () => {
+    document.getElementById('confirmModal').classList.add('hidden');
+    if (confirmCb) confirmCb();
+};
 
 document.getElementById('chatBox').addEventListener('click', e => {
-    const bubble = e.target.closest('[data-mid]'); if (!bubble) return;
-    if (selectionMode) { const id = bubble.dataset.mid; if (selectedIds.has(id)) { selectedIds.delete(id); bubble.classList.remove('selected'); } else { selectedIds.add(id); bubble.classList.add('selected'); } updateSelectionUI(); }
+    const bubble = e.target.closest('[data-mid]');
+    if (!bubble) return;
+    if (selectionMode) {
+        const id = bubble.dataset.mid;
+        if (selectedIds.has(id)) { selectedIds.delete(id); bubble.classList.remove('selected'); }
+        else { selectedIds.add(id); bubble.classList.add('selected'); }
+        updateSelectionUI();
+    }
 });
 let pressTimer = null;
-function startPress(e) { 
-    const bubble = e.target.closest('[data-mid]'); if (!bubble || selectionMode) return; 
-    pressTimer = setTimeout(() => { 
-        const id = bubble.dataset.mid; const msg = readCache().find(m => m.id === id); 
-        if (msg) { showMsgActions(id, msg.sender_phone === riderPhone && msg.type === 'text'); } 
-        else { if (confirm('Delete this message?')) { bubble.remove(); delete pendingUploads[id]; removeTempFromCache(id); } }
-    }, 550); 
+function startPress(e) {
+    const bubble = e.target.closest('[data-mid]');
+    if (!bubble || selectionMode) return;
+    pressTimer = setTimeout(() => {
+        const id = bubble.dataset.mid;
+        const msg = readCache().find(m => m.id === id);
+        if (msg) { showMsgActions(id, msg.sender_phone === riderPhone && msg.type === 'text'); }
+        else {
+            if (confirm('Delete this message?')) {
+                bubble.remove();
+                delete pendingUploads[id];
+                removeTempFromCache(id);
+            }
+        }
+    }, 550);
 }
 document.getElementById('chatBox').addEventListener('touchstart', startPress);
 document.getElementById('chatBox').addEventListener('touchend', () => clearTimeout(pressTimer));
 document.getElementById('chatBox').addEventListener('touchmove', () => clearTimeout(pressTimer));
 document.getElementById('chatBox').addEventListener('contextmenu', e => {
-    const bubble = e.target.closest('[data-mid]'); if (!bubble || selectionMode) return; e.preventDefault();
-    const id = bubble.dataset.mid; const msg = readCache().find(m => m.id === id); 
-    if(msg) { showMsgActions(id, msg.sender_phone === riderPhone && msg.type === 'text'); } 
-    else { if (confirm('Delete this message?')) { bubble.remove(); delete pendingUploads[id]; removeTempFromCache(id); } }
+    const bubble = e.target.closest('[data-mid]');
+    if (!bubble || selectionMode) return;
+    e.preventDefault();
+    const id = bubble.dataset.mid;
+    const msg = readCache().find(m => m.id === id);
+    if (msg) { showMsgActions(id, msg.sender_phone === riderPhone && msg.type === 'text'); }
+    else {
+        if (confirm('Delete this message?')) {
+            bubble.remove();
+            delete pendingUploads[id];
+            removeTempFromCache(id);
+        }
+    }
 });
 
-_supabase.channel('rider-chat').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` }, p => { const m = p.new; const cache = readCache(); if (!cache.some(x => x.id === m.id)) { cache.push(m); writeCache(cache); appendBubble(m); } }).on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` }, p => { const m = p.new; const cache = readCache(); const i = cache.findIndex(x => x.id === m.id); if (i >= 0) { cache[i] = { ...cache[i], ...m }; writeCache(cache); const el = document.querySelector(`[data-mid="${m.id}"]`); if (el) el.outerHTML = renderBubble(cache[i]); } }).on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` }, p => { const id = p.old.id; writeCache(readCache().filter(m => m.id !== id)); document.querySelector(`[data-mid="${id}"]`)?.remove(); }).subscribe();
+_supabase.channel('rider-chat-' + orderId)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` }, p => {
+        const m = p.new;
+        const cache = readCache();
+        if (!cache.some(x => x.id === m.id)) { cache.push(m); writeCache(cache); appendBubble(m); }
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` }, p => {
+        const m = p.new;
+        const cache = readCache();
+        const i = cache.findIndex(x => x.id === m.id);
+        if (i >= 0) {
+            cache[i] = { ...cache[i], ...m }; writeCache(cache);
+            const el = document.querySelector(`[data-mid="${m.id}"]`);
+            if (el) el.outerHTML = renderBubble(cache[i]);
+        }
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'order_chats', filter: `order_id=eq.${orderId}` }, p => {
+        const id = p.old.id;
+        writeCache(readCache().filter(m => m.id !== id));
+        document.querySelector(`[data-mid="${id}"]`)?.remove();
+    })
+    .subscribe();
 
-function autoHeight(el) { el.style.height = '44px'; el.style.height = Math.min(el.scrollHeight, 100) + 'px'; }
-function toggleButtons() { const v = document.getElementById('msgInp').value.trim(); document.getElementById('sendBtn').classList.toggle('hidden', v === ''); document.getElementById('voiceBtn').classList.toggle('hidden', v !== ''); }
+// ================================================================
+//  Input helpers
+// ================================================================
+function autoHeight(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 100) + 'px';
+}
+function toggleButtons() {
+    const v = document.getElementById('msgInp').value.trim();
+    document.getElementById('sendBtn').classList.toggle('hidden', v === '');
+    document.getElementById('voiceBtn').classList.toggle('hidden', v !== '');
+}
 function openAttachmentMenu() { document.getElementById('attachMenu').classList.remove('hidden'); }
-function pickFile(accept) { document.getElementById('attachMenu').classList.add('hidden'); const inp = document.getElementById('fileInp'); inp.accept = accept; inp.click(); }
+function pickFile(accept) {
+    document.getElementById('attachMenu').classList.add('hidden');
+    const inp = document.getElementById('fileInp');
+    inp.accept = accept;
+    inp.click();
+}
 function fitViewport() {
     const vv = window.visualViewport;
     document.body.style.height = (vv ? vv.height : window.innerHeight) + 'px';
     document.body.style.top = (vv ? vv.offsetTop : 0) + 'px';
 }
-if (window.visualViewport) { visualViewport.addEventListener('resize', fitViewport); visualViewport.addEventListener('scroll', fitViewport); }
+if (window.visualViewport) {
+    visualViewport.addEventListener('resize', fitViewport);
+    visualViewport.addEventListener('scroll', fitViewport);
+}
 window.addEventListener('resize', fitViewport);
 fitViewport();
 
 async function getOrderInfo() {
+    if (!orderId) return;
     const { data } = await _supabase.from('orders').select('customer_name').eq('id', orderId).single();
     if (data && data.customer_name) {
         document.getElementById('headerTitle').innerText = data.customer_name;
@@ -1043,168 +1352,207 @@ async function getOrderInfo() {
         document.getElementById('headerAvatar').src = `https://ui-avatars.com/api/?name=${encodeURIComponent(initial)}&background=128c7e&color=fff&bold=true`;
     }
 }
-getOrderInfo(); 
+getOrderInfo();
 loadMessages();
 
-// ===== WhatsApp extras =====
+// ================================================================
+//  WhatsApp Extras — Reply, Typing, Seen, Emoji, Smart Scroll
+// ================================================================
 (function () {
-  const $ = id => document.getElementById(id);
-  const box = $('chatBox');
-  const findMsg = id => readCache().find(m => String(m.id) === String(id));
-  const RX = /^\u2060R:([^:]+):([^\u2060]*)\u2060\n/;
-  const stripReply = t => String(t || '').replace(RX, '');
-  let replyTo = null, observer;
+    const $ = id => document.getElementById(id);
+    const box = $('chatBox');
+    const findMsg = id => readCache().find(m => String(m.id) === String(id));
+    const RX = /^\u2060R:([^:]+):([^\u2060]*)\u2060\n/;
+    const stripReply = t => String(t || '').replace(RX, '');
+    let replyTo = null, observer;
 
-  function dayLabel(d) {
-    const t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
-    if (d.toDateString() === t.toDateString()) return 'Today';
-    if (d.toDateString() === y.toDateString()) return 'Yesterday';
-    return d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
-  }
-  function enhance(t) {
-    let raw = t.textContent, q = '';
-    const m = raw.match(RX);
-    if (m) { raw = raw.replace(RX, ''); q = `<div class="reply-quote" data-rid="${escapeHtml(m[1])}">${escapeHtml(m[2])}</div>`; }
-    const html = escapeHtml(raw).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
-    t.innerHTML = html;
-    if (q) t.insertAdjacentHTML('beforebegin', q);
-  }
-  function decorate() {
-    observer.disconnect();
-    const map = new Map(readCache().map(m => [String(m.id), m]));
-    box.querySelectorAll('.date-chip').forEach(e => e.remove());
-    let lastDay = '', lastSender = null;
-    box.querySelectorAll('.bubble[data-mid]').forEach(b => {
-      const m = map.get(b.dataset.mid);
-      const d = m && m.created_at ? new Date(m.created_at) : new Date();
-      if (d.toDateString() !== lastDay) {
-        const c = document.createElement('div'); c.className = 'date-chip'; c.textContent = dayLabel(d);
-        b.before(c); lastDay = d.toDateString(); lastSender = null;
-      }
-      const s = m ? m.sender_phone : riderPhone;
-      b.classList.toggle('tail', s !== lastSender); lastSender = s;
-      const t = b.querySelector('.bubble-text');
-      if (t && !t.dataset.d) { t.dataset.d = 1; enhance(t); }
-    });
-    observer.observe(box, { childList: true, subtree: true });
-  }
-  observer = new MutationObserver(() => { requestAnimationFrame(decorate); markSeen(); });
-  observer.observe(box, { childList: true, subtree: true });
-
-  // Smart scroll
-  const _ap = appendBubble;
-  appendBubble = function (m) {
-    const prev = box.scrollTop;
-    const near = box.scrollHeight - box.scrollTop - box.clientHeight < 150 || m.sender_phone === riderPhone;
-    _ap(m); if (!near) box.scrollTop = prev;
-  };
-  const fab = document.createElement('button');
-  fab.id = 'scrollDown'; fab.innerHTML = '<i class="fas fa-chevron-down"></i>';
-  fab.onclick = () => box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
-  document.body.appendChild(fab);
-  box.addEventListener('scroll', () => fab.classList.toggle('show', box.scrollHeight - box.scrollTop - box.clientHeight > 300));
-
-    // Seen (blue) + Delivered (double grey)
-  let ms;
-  function markSeen() {
-    clearTimeout(ms);
-    ms = setTimeout(() => {
-      if (!orderId || !navigator.onLine) return;
-      const cache = readCache();
-      if (!document.hidden && cache.some(m => m.sender_phone !== riderPhone && m.status !== 'seen' && !String(m.id).startsWith('tmp_'))) {
-        _supabase.from('order_chats').update({ status: 'seen' }).eq('order_id', orderId)
-          .neq('sender_phone', riderPhone).neq('status', 'seen').then(() => {});
-      }
-      if (otherOnline() && cache.some(m => m.sender_phone === riderPhone && m.status === 'sent')) {
-        _supabase.from('order_chats').update({ status: 'delivered' }).eq('order_id', orderId)
-          .eq('sender_phone', riderPhone).eq('status', 'sent').then(() => {});
-      }
-    }, 600);
-  }
-  document.addEventListener('visibilitychange', markSeen);
-
-  // Reply
-  const footer = $('mainFooter');
-  const bar = document.createElement('div'); bar.id = 'replyBar'; bar.style.display = 'none';
-  footer.before(bar);
-  function setReply(id) {
-    const m = findMsg(id); if (!m) return;
-    const label = { image: '📷 Photo', video: '🎥 Video', voice: '🎤 Voice message', document: '📄 ' + (m.message || 'Document') }[m.type];
-    const preview = (label || stripReply(m.message)).replace(/[\n\u2060]/g, ' ').slice(0, 60);
-    replyTo = { id: m.id, preview };
-    bar.innerHTML = `<div class="rtxt"><b>${m.sender_phone === riderPhone ? 'You' : 'Customer'}</b><br>${escapeHtml(preview)}</div><button><i class="fas fa-times"></i></button>`;
-    bar.querySelector('button').onclick = clearReply;
-    bar.style.display = 'flex'; $('msgInp').focus();
-  }
-  function clearReply() { replyTo = null; bar.style.display = 'none'; }
-  const _sm = sendMsg;
-  sendMsg = async function (type, c = '', u = null) {
-    if (type === 'text' && replyTo) {
-      const inp = $('msgInp');
-      if (inp.value.trim()) inp.value = `\u2060R:${replyTo.id}:${replyTo.preview}\u2060\n` + inp.value.trim();
-      clearReply();
+    function dayLabel(d) {
+        const t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
+        if (d.toDateString() === t.toDateString()) return 'Today';
+        if (d.toDateString() === y.toDateString()) return 'Yesterday';
+        return d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
     }
-    return _sm(type, c, u);
-  };
-  box.addEventListener('click', e => {
-    const q = e.target.closest('.reply-quote'); if (!q) return;
-    const t = box.querySelector(`[data-mid="${q.dataset.rid}"]`);
-    if (t) { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1400); }
-  });
-  let sx, sy, sb, dx;
-  box.addEventListener('touchstart', e => { sb = e.target.closest('.bubble[data-mid]'); if (!sb) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; }, { passive: true });
-  box.addEventListener('touchmove', e => {
-    if (!sb || selectionMode) return;
-    dx = e.touches[0].clientX - sx;
-    if (Math.abs(e.touches[0].clientY - sy) > 30 || dx < 0) return;
-    sb.style.transform = `translateX(${Math.min(dx, 70)}px)`;
-  }, { passive: true });
-  box.addEventListener('touchend', () => {
-    if (!sb) return;
-    sb.style.transform = ''; if (dx > 60 && !String(sb.dataset.mid).startsWith('tmp_')) setReply(sb.dataset.mid);
-    sb = null;
-  });
-  const sheet = document.querySelector('#msgActionSheet .action-sheet');
-  sheet.insertAdjacentHTML('afterbegin', '<button class="action-item" id="actReply"><i class="fas fa-reply"></i> Reply</button><button class="action-item" id="actCopy"><i class="fas fa-copy"></i> Copy</button>');
-  $('actReply').onclick = () => { const id = pendingMsgId; closeActionSheet(); setReply(id); };
-  $('actCopy').onclick = () => {
-    const m = findMsg(pendingMsgId); closeActionSheet();
-    if (m) navigator.clipboard.writeText(m.type === 'text' ? stripReply(m.message) : (m.file_url || ''));
-  };
+    function enhance(t) {
+        let raw = t.textContent, q = '';
+        const m = raw.match(RX);
+        if (m) {
+            raw = raw.replace(RX, '');
+            q = `<div class="reply-quote" data-rid="${escapeHtml(m[1])}">${escapeHtml(m[2])}</div>`;
+        }
+        const html = escapeHtml(raw).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+        t.innerHTML = html;
+        if (q) t.insertAdjacentHTML('beforebegin', q);
+    }
+    function decorate() {
+        observer.disconnect();
+        const map = new Map(readCache().map(m => [String(m.id), m]));
+        box.querySelectorAll('.date-chip').forEach(e => e.remove());
+        let lastDay = '', lastSender = null;
+        box.querySelectorAll('.bubble[data-mid]').forEach(b => {
+            const m = map.get(b.dataset.mid);
+            const d = m && m.created_at ? new Date(m.created_at) : new Date();
+            if (d.toDateString() !== lastDay) {
+                const c = document.createElement('div');
+                c.className = 'date-chip'; c.textContent = dayLabel(d);
+                b.before(c); lastDay = d.toDateString(); lastSender = null;
+            }
+            const s = m ? m.sender_phone : riderPhone;
+            b.classList.toggle('tail', s !== lastSender); lastSender = s;
+            const t = b.querySelector('.bubble-text');
+            if (t && !t.dataset.d) { t.dataset.d = 1; enhance(t); }
+        });
+        observer.observe(box, { childList: true, subtree: true });
+    }
+    observer = new MutationObserver(() => { requestAnimationFrame(decorate); markSeen(); });
+    observer.observe(box, { childList: true, subtree: true });
 
-  // Emoji panel + Enter to send
-  const panel = document.createElement('div'); panel.id = 'emojiPanel';
-  '😀 😁 😂 🤣 😊 😍 😘 😎 🤔 😢 😭 😡 👍 👎 🙏 👌 ✌️ 🤝 👏 🙌 💪 ❤️ 💔 🔥 🎉 ✅ ❌ ⭐ 🚴 🏍️ 📦 📍 ⏰ 💰 🍔 🍕 ☕ 😅 🙂 😴 🤗 😇 🥳 😬 🤷 👋 🫡'.split(' ').forEach(e => {
-    const b = document.createElement('button'); b.textContent = e;
-    b.onclick = () => { const i = $('msgInp'); i.value += e; i.focus(); toggleButtons(); };
-    panel.appendChild(b);
-  });
-  footer.before(panel);
-  $('msgInp').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 700) { e.preventDefault(); sendMsg('text'); }
-  });
+    // Smart scroll
+    const _ap = appendBubble;
+    appendBubble = function (m) {
+        const prev = box.scrollTop;
+        const near = box.scrollHeight - box.scrollTop - box.clientHeight < 150 || m.sender_phone === riderPhone;
+        _ap(m); if (!near) box.scrollTop = prev;
+    };
+    const fab = document.createElement('button');
+    fab.id = 'scrollDown'; fab.innerHTML = '<i class="fas fa-chevron-down"></i>';
+    fab.onclick = () => box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+    document.body.appendChild(fab);
+    box.addEventListener('scroll', () => fab.classList.toggle('show', box.scrollHeight - box.scrollTop - box.clientHeight > 300));
+
+    // Seen / Delivered
+    let ms;
+    function markSeen() {
+        clearTimeout(ms);
+        ms = setTimeout(() => {
+            if (!orderId || !navigator.onLine) return;
+            const cache = readCache();
+            if (!document.hidden && cache.some(m => m.sender_phone !== riderPhone && m.status !== 'seen' && !String(m.id).startsWith('tmp_'))) {
+                _supabase.from('order_chats').update({ status: 'seen' }).eq('order_id', orderId)
+                    .neq('sender_phone', riderPhone).neq('status', 'seen').then(() => {});
+            }
+            if (otherOnline() && cache.some(m => m.sender_phone === riderPhone && m.status === 'sent')) {
+                _supabase.from('order_chats').update({ status: 'delivered' }).eq('order_id', orderId)
+                    .eq('sender_phone', riderPhone).eq('status', 'sent').then(() => {});
+            }
+        }, 600);
+    }
+    document.addEventListener('visibilitychange', markSeen);
+
+    // Reply bar
+    const footer = $('mainFooter');
+    const bar = document.createElement('div'); bar.id = 'replyBar'; bar.style.display = 'none';
+    footer.before(bar);
+    function setReply(id) {
+        const m = findMsg(id); if (!m) return;
+        const label = { image: '📷 Photo', video: '🎥 Video', voice: '🎤 Voice message', document: '📄 ' + (m.message || 'Document') }[m.type];
+        const preview = (label || stripReply(m.message)).replace(/[\n\u2060]/g, ' ').slice(0, 60);
+        replyTo = { id: m.id, preview };
+        bar.innerHTML = `<div class="rtxt"><b>${m.sender_phone === riderPhone ? 'You' : 'Customer'}</b><br>${escapeHtml(preview)}</div><button><i class="fas fa-times"></i></button>`;
+        bar.querySelector('button').onclick = clearReply;
+        bar.style.display = 'flex'; $('msgInp').focus();
+    }
+    function clearReply() { replyTo = null; bar.style.display = 'none'; }
+    const _sm = sendMsg;
+    sendMsg = async function (type, c = '', u = null) {
+        if (type === 'text' && replyTo) {
+            const inp = $('msgInp');
+            if (inp.value.trim()) inp.value = `\u2060R:${replyTo.id}:${replyTo.preview}\u2060\n` + inp.value.trim();
+            clearReply();
+        }
+        return _sm(type, c, u);
+    };
+    box.addEventListener('click', e => {
+        const q = e.target.closest('.reply-quote'); if (!q) return;
+        const t = box.querySelector(`[data-mid="${q.dataset.rid}"]`);
+        if (t) {
+            t.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            t.classList.add('flash');
+            setTimeout(() => t.classList.remove('flash'), 1400);
+        }
+    });
+
+    // Swipe-to-reply
+    let sx, sy, sb, dx;
+    box.addEventListener('touchstart', e => {
+        sb = e.target.closest('.bubble[data-mid]');
+        if (!sb) return;
+        sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0;
+    }, { passive: true });
+    box.addEventListener('touchmove', e => {
+        if (!sb || selectionMode) return;
+        dx = e.touches[0].clientX - sx;
+        if (Math.abs(e.touches[0].clientY - sy) > 30 || dx < 0) return;
+        sb.style.transform = `translateX(${Math.min(dx, 70)}px)`;
+    }, { passive: true });
+    box.addEventListener('touchend', () => {
+        if (!sb) return;
+        sb.style.transform = '';
+        if (dx > 60 && !String(sb.dataset.mid).startsWith('tmp_')) setReply(sb.dataset.mid);
+        sb = null;
+    });
+
+    // Wire Reply / Copy buttons
+    $('actReplyStatic').onclick = () => {
+        const id = pendingMsgId; closeActionSheet(); setReply(id);
+    };
+    $('actReplyStatic').classList.remove('hidden');
+    $('actCopyStatic').onclick = () => {
+        const m = findMsg(pendingMsgId); closeActionSheet();
+        if (m) {
+            navigator.clipboard.writeText(m.type === 'text' ? stripReply(m.message) : (m.file_url || ''));
+            showWaToast('Copied');
+        }
+    };
+    $('actCopyStatic').classList.remove('hidden');
+
+    // Emoji panel
+    const panel = document.createElement('div'); panel.id = 'emojiPanel';
+    '😀 😁 😂 🤣 😊 😍 😘 😎 🤔 😢 😭 😡 👍 👎 🙏 👌 ✌️ 🤝 👏 🙌 💪 ❤️ 💔 🔥 🎉 ✅ ❌ ⭐ 🚴 🏍️ 📦 📍 ⏰ 💰 🍔 🍕 ☕ 😅 🙂 😴 🤗 😇 🥳 😬 🤷 👋 🫡'.split(' ').forEach(e => {
+        const b = document.createElement('button');
+        b.textContent = e;
+        b.onclick = () => { const i = $('msgInp'); i.value += e; i.focus(); toggleButtons(); autoHeight(i); };
+        panel.appendChild(b);
+    });
+    footer.before(panel);
+    window.toggleEmojiPanel = () => panel.classList.toggle('show');
+
+    $('msgInp').addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 700) {
+            e.preventDefault(); sendMsg('text');
+        }
+    });
 
     // Typing + Online/Offline
-  let tt, lastTyping = 0;
-  const ch = _supabase.channel('chatroom-' + orderId, { config: { presence: { key: riderPhone } } });
-  function otherOnline() {
-    return navigator.onLine && Object.keys(ch.presenceState()).some(k => k !== riderPhone);
-  }
-  function setPresence(typing) {
-    const on = otherOnline();
-    $('statusText').textContent = typing && on ? 'typing...' : (on ? 'Online' : 'Offline');
-    $('statusDot').classList.toggle('status-online', on);
-    if (on) markSeen();
-  }
-  ch.on('broadcast', { event: 'typing' }, ({ payload }) => {
-    if (payload.from === riderPhone) return;
-    setPresence(true); clearTimeout(tt); tt = setTimeout(() => setPresence(false), 2500);
-  }).on('presence', { event: 'sync' }, () => setPresence(false))
-    .subscribe(s => { if (s === 'SUBSCRIBED') ch.track({ t: Date.now() }); });
-  $('msgInp').addEventListener('input', () => {
-    if (otherOnline() && Date.now() - lastTyping > 1500) { lastTyping = Date.now(); ch.send({ type: 'broadcast', event: 'typing', payload: { from: riderPhone } }); }
-  });
-  window.addEventListener('online', () => setPresence(false));
-  window.addEventListener('offline', () => setPresence(false));
-  setPresence(false);
+    let tt, lastTyping = 0;
+    const ch = _supabase.channel('chatroom-' + orderId, { config: { presence: { key: riderPhone } } });
+    function otherOnline() {
+        return navigator.onLine && Object.keys(ch.presenceState()).some(k => k !== riderPhone);
+    }
+    function setPresence(typing) {
+        const on = otherOnline();
+        const txt = typing && on ? 'typing...' : (on ? 'Online' : 'Offline');
+        $('statusTextInner').textContent = txt;
+        const dot = $('statusDot');
+        if (dot) dot.classList.toggle('status-online', on);
+        if (on) markSeen();
+    }
+    ch.on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (payload.from === riderPhone) return;
+        setPresence(true);
+        clearTimeout(tt);
+        tt = setTimeout(() => setPresence(false), 2500);
+    })
+        .on('presence', { event: 'sync' }, () => setPresence(false))
+        .subscribe(s => { if (s === 'SUBSCRIBED') ch.track({ t: Date.now() }); });
+
+    $('msgInp').addEventListener('input', () => {
+        if (otherOnline() && Date.now() - lastTyping > 1500) {
+            lastTyping = Date.now();
+            ch.send({ type: 'broadcast', event: 'typing', payload: { from: riderPhone } });
+        }
+    });
+
+    window.addEventListener('online', () => setPresence(false));
+    window.addEventListener('offline', () => setPresence(false));
+    setPresence(false);
 })();
