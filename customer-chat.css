@@ -167,3 +167,37 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 15px
 .wa-doc-info { flex: 1; min-width: 0; }
 .wa-doc-name { font-size: 13px; font-weight: 600; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wa-doc-size { font-size: 10px; color: #6b7280; margin-top: 2px; }
+
+/* ===== WhatsApp extras ===== */
+#selectionBar.hidden, #docPreviewImg.hidden, #previewImg.hidden, #docViewer.hidden { display: none !important; }
+
+.bubble { border-radius: 8px !important; padding: 6px 8px 4px 9px; max-width: 80%; margin-bottom: 2px; }
+.bubble.tail { margin-top: 6px; }
+.bubble-in.tail { border-top-left-radius: 0 !important; }
+.bubble-out.tail { border-top-right-radius: 0 !important; }
+.bubble.tail::before { content: ""; position: absolute; top: 0; width: 9px; height: 13px; }
+.bubble-in.tail::before { left: -8px; background: #fff; clip-path: polygon(100% 0, 0 0, 100% 100%); }
+.bubble-out.tail::before { right: -8px; background: #dcf8c6; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.bubble.selected::before { display: none; }
+
+.date-chip { align-self: center; background: #fff; color: #54656f; font-size: 12px; padding: 4px 10px; border-radius: 8px; box-shadow: 0 1px 1px rgba(0,0,0,.12); margin: 8px 0; text-transform: uppercase; }
+
+.bubble-text a { color: #027eb5; text-decoration: underline; }
+.reply-quote { border-left: 4px solid #128c7e; background: rgba(0,0,0,.06); border-radius: 6px; padding: 4px 8px; margin-bottom: 4px; font-size: 12px; color: #54656f; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bubble.flash { animation: flash 1.4s; }
+@keyframes flash { 0%, 70% { background: #fff3b0; } }
+
+#replyBar { display: flex; align-items: center; gap: 8px; background: #f0f2f5; padding: 8px 12px; border-left: 4px solid #128c7e; font-size: 13px; color: #54656f; flex-shrink: 0; }
+#replyBar .rtxt { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#replyBar button { background: none; border: none; font-size: 18px; color: #6b7280; }
+
+#scrollDown { position: fixed; right: 14px; bottom: 76px; width: 40px; height: 40px; border-radius: 50%; background: #fff; color: #54656f; border: none; box-shadow: 0 2px 6px rgba(0,0,0,.3); z-index: 15; display: none; align-items: center; justify-content: center; font-size: 16px; }
+#scrollDown.show { display: flex; }
+
+#emojiPanel { background: #fff; border-top: 1px solid #e5e7eb; display: none; grid-template-columns: repeat(8, 1fr); gap: 2px; padding: 8px; max-height: 190px; overflow-y: auto; flex-shrink: 0; }
+#emojiPanel.show { display: grid; }
+#emojiPanel button { background: none; border: none; font-size: 24px; padding: 4px; }
+
+.select-checkbox { position: absolute; left: -26px; top: 50%; width: 18px; height: 18px; margin-top: -9px; border-radius: 50%; border: 2px solid #9ca3af; background: #fff; }
+.bubble.selected .select-checkbox { background: #128c7e; border-color: #128c7e; }
+.status-dot:not(.status-online) { background: #9ca3af; box-shadow: none; }
