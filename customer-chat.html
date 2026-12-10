@@ -33,21 +33,20 @@
     <main id="chatBox" class="chat-box chat-bg flex-1 p-4 flex flex-col gap-2 overflow-y-auto min-h-0"></main>
 
     <!-- Footer -->
-    <footer id="mainFooter" class="bg-white p-2 flex items-center gap-2 border-t shrink-0 z-20 w-full sticky bottom-0">
+        <footer id="mainFooter">
         <button onclick="openAttachmentMenu()" class="footer-icon-btn"><i class="fas fa-plus"></i></button>
         <button onclick="openCamera()" class="footer-icon-btn"><i class="fas fa-camera"></i></button>
-        <input type="file" id="fileInp" class="hidden" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip" multiple onchange="handleFilePick(this)">
+        <input type="file" id="fileInp" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip" multiple onchange="handleFilePick(this)">
 
-        <div class="flex-1 bg-gray-100 rounded-2xl flex items-center px-4 min-w-0">
-            <textarea id="msgInp" oninput="toggleButtons(); autoHeight(this)" placeholder="Type a message" rows="1" class="w-full bg-transparent py-2 outline-none text-sm resize-none" style="height: 36px; max-height: 100px;"></textarea>
+        <div class="msg-input-wrapper">
+            <textarea id="msgInp" oninput="toggleButtons(); autoHeight(this)" placeholder="Type a message" rows="1"></textarea>
         </div>
 
-        <div class="flex items-center justify-center w-10 h-10 shrink-0">
-            <button id="sendBtn" onclick="sendMsg('text')" class="hidden bg-[#128c7e] text-white w-full h-full rounded-full flex items-center justify-center"><i class="fas fa-paper-plane text-sm ml-0.5"></i></button>
-            <button id="voiceBtn" onclick="startVoiceRecord()" class="bg-[#128c7e] text-white w-full h-full rounded-full flex items-center justify-center transition-all"><i class="fas fa-microphone" id="micIcon"></i></button>
+        <div class="action-btn-wrapper">
+            <button id="sendBtn" onclick="sendMsg('text')" class="action-btn hidden"><i class="fas fa-paper-plane"></i></button>
+            <button id="voiceBtn" onclick="startVoiceRecord()" class="action-btn"><i class="fas fa-microphone" id="micIcon"></i></button>
         </div>
     </footer>
-
     <!-- Voice Recording Bar -->
     <div id="recordingBar" class="recording-bar hidden">
         <button onclick="cancelRecording()" class="text-red-500 text-xl px-3"><i class="fas fa-trash"></i></button>
