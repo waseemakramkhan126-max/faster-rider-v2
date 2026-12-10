@@ -74,7 +74,7 @@ footer {
 /* Bubbles */
 .bubble { max-width: 85%; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word; padding: 6px 10px; margin-bottom: 4px; box-shadow: 0 1px 1px rgba(0,0,0,0.1); animation: pop 0.2s ease-out; position: relative; transition: background 0.2s; }
 .bubble-in  { background: #fff; border-radius: 0 15px 15px 15px; align-self: flex-start; }
-.bubble-out { background: #dcf8c6; border-radius: 15px 0 15px 15px; align-self: flex-end; }
+.bubble-out { background: #d9fdd3; border-radius: 15px 0 15px 15px; align-self: flex-end; }
 .bubble.selected { outline: 3px solid #128c7e; background: #d0f4e8; }
 .bubble.failed { background: #fee2e2 !important; }
 .bubble-text { font-size: 14px; line-height: 1.3; color: #111827; white-space: pre-wrap; }
@@ -177,7 +177,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 15px
 .bubble-out.tail { border-top-right-radius: 0 !important; }
 .bubble.tail::before { content: ""; position: absolute; top: 0; width: 9px; height: 13px; }
 .bubble-in.tail::before { left: -8px; background: #fff; clip-path: polygon(100% 0, 0 0, 100% 100%); }
-.bubble-out.tail::before { right: -8px; background: #dcf8c6; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.bubble-out.tail::before { right: -8px; background: #d9fdd3; clip-path: polygon(0 0, 100% 0, 0 100%); }
 .bubble.selected::before { display: none; }
 
 .date-chip { align-self: center; background: #fff; color: #54656f; font-size: 12px; padding: 4px 10px; border-radius: 8px; box-shadow: 0 1px 1px rgba(0,0,0,.12); margin: 8px 0; text-transform: uppercase; }
@@ -206,3 +206,64 @@ html, body { overscroll-behavior: none; }
 #chatBox { overscroll-behavior: contain; }
 .bubble-meta .fa-check, .bubble-meta .fa-check-double { color: #8696a0; }
 .bubble-meta .tick-blue { color: #34b7f1; }
+/* ============ WHATSAPP HEADER (2024) ============ */
+.wa-header {
+    display: flex; align-items: center; gap: 10px;
+    background: #008069; color: #fff;
+    padding: 10px 12px; flex-shrink: 0; z-index: 10;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+}
+.wa-back { font-size: 18px; cursor: pointer; padding: 6px; }
+.wa-header-info { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wa-avatar {
+    width: 40px; height: 40px; border-radius: 50%;
+    object-fit: cover; flex-shrink: 0; background: #128c7e;
+}
+.wa-header-text { min-width: 0; flex: 1; }
+.wa-name {
+    font-size: 16px; font-weight: 600; margin: 0;
+    line-height: 1.2; color: #fff;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.wa-status {
+    font-size: 12px; margin: 2px 0 0; opacity: 0.9;
+    color: #d1f4e7;
+}
+.wa-header-actions { display: flex; align-items: center; gap: 2px; }
+.wa-header-actions button {
+    background: none; border: none; color: #fff;
+    width: 40px; height: 40px; border-radius: 50%;
+    font-size: 17px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+}
+.wa-header-actions button:active { background: rgba(255,255,255,0.15); }
+
+.wa-selection-bar { display: flex; align-items: center; gap: 8px; }
+.wa-selection-bar span { font-size: 15px; font-weight: 600; }
+.wa-selection-bar button {
+    width: 38px; height: 38px; border-radius: 50%; border: none;
+    color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.wa-selection-bar button:first-of-type { background: rgba(239,68,68,0.9); }
+.wa-selection-bar button:last-of-type { background: rgba(255,255,255,0.15); }
+
+/* ============ WHATSAPP FOOTER (input bar) ============ */
+#mainFooter {
+    background: #f0f2f5; padding: 6px 8px; gap: 6px;
+    border-top: none;
+}
+.msg-input-wrapper {
+    background: #fff; border-radius: 22px;
+    padding: 4px 6px 4px 14px;
+    display: flex; align-items: center; gap: 4px;
+    min-height: 42px;
+}
+#msgInp {
+    padding: 8px 4px; font-size: 15px; color: #111b21;
+    max-height: 120px;
+}
+.footer-icon-btn.in-input {
+    color: #54656f; font-size: 20px; padding: 6px;
+    background: none; border: none;
+}
+.action-btn { background: #00a884; }
