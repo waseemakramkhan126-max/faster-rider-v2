@@ -554,17 +554,37 @@ function switchCamera() {
 }
 function capturePhoto() {
     const v = document.getElementById('cameraVideo');
+    
+    // Agar camera abhi load nahi hua to photo nahi lega
+    if (!v.videoWidth || !v.videoHeight) {
+        showWaToast('Camera is loading. Please wait...');
+        return;
+    }
+
     const c = document.createElement('canvas');
     c.width = v.videoWidth; c.height = v.videoHeight;
     c.getContext('2d').drawImage(v, 0, 0);
+    
     c.toBlob(blob => {
+        if (!blob) {
+            showWaToast('Failed to capture photo.');
+            return;
+        }
         const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' });
         
-        // Camera band karein lekin history ko touch na karein (false pass karein)
-        closeCamera(false); 
+        // 1. Camera stream band karein aur popup hide karein
+        if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
+        document.getElementById('cameraModal').classList.add('hidden');
         
-        // Preview kholain aur history state ko replace karne ka keh dein (true pass karein)
-        openMediaPreview(file, true); 
+        // 2. History se camera state hatayein (Back button jaisa behave karega)
+        if (history.state && history.state.modal === 'camera') {
+            history.back();
+        }
+        
+        // 3. Thoda wait karke Preview kholain taake history stable ho jaye
+        setTimeout(() => {
+            openMediaPreview(file); 
+        }, 300);
         
     }, 'image/jpeg', 0.92);
 }
@@ -580,7 +600,7 @@ function handleFilePick(input) {
     setTimeout(() => { try { input.value = ''; } catch (e) {} }, 1000);
 }
 
-function openMediaPreview(file, replaceState = false) {
+function openMediaPreview(file) {
     try {
         previewFile = file;
         const type = getTypeFromFile(file);
@@ -627,19 +647,14 @@ function openMediaPreview(file, replaceState = false) {
         document.getElementById('captionInput').value = '';
         document.getElementById('imagePreviewModal').classList.remove('hidden');
         
-        // AGAR CAMERA SE AAYA HAI TOH HISTORY REPLACE KAREIN, WARNA NAYI PUSH KAREIN
-        if (replaceState) {
-            history.replaceState({ modal: 'preview', depth: 1 }, '');
-        } else {
-            history.pushState({ modal: 'preview', depth: 1 }, '');
-        }
+        // Hamesha naya state push karein
+        history.pushState({ modal: 'preview', depth: 1 }, '');
 
     } catch (e) {
         console.error('Preview Error:', e);
         showWaToast('Preview error: ' + e.message);
     }
 }
-
 function sendFromPreview() {
     const caption = document.getElementById('captionInput').value.trim();
     const file = previewFile;
