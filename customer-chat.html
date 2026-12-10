@@ -8,19 +8,22 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="./r2-upload.js"></script>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="customer-chat.css">
 </head>
 <body class="fixed inset-0 flex flex-col overflow-hidden bg-[#efeae2]">
 
     <!-- HEADER (WhatsApp Light Mode) -->
     <header class="bg-[#008069] p-2 text-white flex items-center shadow-sm shrink-0 z-20">
-        <i class="fas fa-arrow-left px-3 text-xl cursor-pointer" onclick="selectionMode ? cancelSelection() : history.back()"></i>
+        <i class="fas fa-arrow-left px-3 text-xl cursor-pointer" onclick="goBack()"></i>
         
         <div id="headerInfo" class="flex-1 flex items-center gap-3 min-w-0 cursor-pointer">
             <img id="headerAvatar" src="https://ui-avatars.com/api/?name=C&background=128c7e&color=fff" class="w-10 h-10 rounded-full object-cover">
             <div class="flex flex-col min-w-0">
                 <h1 id="headerTitle" class="font-bold text-[16px] truncate leading-tight">Loading...</h1>
-                <p id="statusText" class="text-[12px] text-gray-200 leading-tight">Online</p>
+                <p id="statusText" class="text-[12px] text-gray-200 leading-tight flex items-center gap-1.5">
+                    <span id="statusDot"></span>
+                    <span id="statusTextInner">Online</span>
+                </p>
             </div>
         </div>
 
@@ -123,7 +126,7 @@
         </div>
     </div>
 
-    <!-- Full Screen Viewer (Image & Document) -->
+    <!-- Full Screen Viewer -->
     <div id="imageViewerModal" class="modal-overlay hidden bg-black flex flex-col z-[1005]">
         <div class="w-full p-4 flex justify-between items-center text-white bg-black/50 absolute top-0 z-50">
             <button onclick="history.back()" class="text-2xl"><i class="fas fa-arrow-left"></i></button>
@@ -170,8 +173,8 @@
     <!-- Message Action Sheet -->
     <div id="msgActionSheet" class="modal-overlay hidden" onclick="if(event.target===this)closeActionSheet()">
         <div class="action-sheet">
-            <button id="actReply" class="action-item"><i class="fas fa-reply"></i> Reply</button>
-            <button id="actCopy" class="action-item"><i class="fas fa-copy"></i> Copy</button>
+            <button id="actReplyStatic" class="action-item hidden"><i class="fas fa-reply"></i> Reply</button>
+            <button id="actCopyStatic" class="action-item hidden"><i class="fas fa-copy"></i> Copy</button>
             <button id="actEdit" onclick="editMessage()" class="action-item"><i class="fas fa-pen"></i> Edit</button>
             <button id="actShare" onclick="shareMessageAction()" class="action-item"><i class="fas fa-share-alt"></i> Share</button>
             <button onclick="selectAllMessages()" class="action-item"><i class="fas fa-check-double"></i> Select All</button>
@@ -202,6 +205,6 @@
         </div>
     </div>
 
-    <script src="script.js"></script>
+    <script src="customer-chat.js"></script>
 </body>
 </html>
