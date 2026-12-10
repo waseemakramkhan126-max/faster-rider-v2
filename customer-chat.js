@@ -146,7 +146,7 @@ function renderBubble(m) {
     if (m.type === 'voice') {
         showText = false; 
         if (uploading) {
-            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#d9fdd3' : '#fff'};">
+            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#005c4b' : '#202c33'};">
                 <div class="wa-voice-left"><div class="wa-uploading-ring"><i class="fas fa-times"></i></div></div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top"><div class="wa-uploading-dots"></div></div>
@@ -154,7 +154,7 @@ function renderBubble(m) {
                 </div>
             </div>`;
         } else if (failed) {
-            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#d9fdd3' : '#fff'};">
+            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#005c4b' : '#202c33'};">
                 <div class="wa-voice-left"><div class="wa-failed-ring" onclick="retryUpload('${m.id}')"><i class="fas fa-redo"></i></div></div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top"><div class="wa-uploading-dots" style="opacity:0.3;"></div></div>
@@ -164,7 +164,7 @@ function renderBubble(m) {
                 </div>
             </div>`;
         } else if (m.file_url) {
-            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#d9fdd3' : '#fff'};">
+            mediaHtml = `<div class="wa-voice-bubble" style="background: ${isMe ? '#005c4b' : '#202c33'};">
                 <div class="wa-voice-left"><img src="${riderAvatar}" class="wa-voice-avatar"><div class="wa-voice-mic-badge"><i class="fas fa-microphone"></i></div></div>
                 <div class="wa-voice-body">
                     <div class="wa-voice-top">
@@ -1203,4 +1203,9 @@ function showWaToast(msg) {
     t.style.opacity = '1';
     clearTimeout(t._t);
     t._t = setTimeout(() => { t.style.opacity = '0'; }, 2000);
+}
+
+function toggleEmojiPanel() {
+    const panel = document.getElementById('emojiPanel');
+    if(panel) panel.classList.toggle('show');
 }
