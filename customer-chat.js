@@ -222,12 +222,12 @@ function renderBubble(m) {
                 <div class="wa-voice-body">
                     <div class="wa-voice-top">
                         <button class="wa-play-btn" data-url="${urlAttr}" onclick="toggleAudio(this, this.dataset.url)"><i class="fas fa-play"></i></button>
-                        <button class="wa-speed-btn" data-url="${urlAttr}" onclick="toggleSpeed(this, this.dataset.url)">1x</button>
+                        <button class="wa-speed-btn" data-url="${urlAttr}" onclick="toggleSpeed(this, this.dataset.url)" style="display: none;">1x</button>
                         <div class="wa-waveform" data-url="${urlAttr}" onclick="seekAudio(event, this.dataset.url)">
                             <div class="wa-waveform-bg"></div><div class="wa-waveform-progress"></div><div class="wa-waveform-dot"></div>
                         </div>
                     </div>
-                    <div class="wa-voice-bottom"><span class="wa-voice-duration">0:00</span><span>${metaHtml}</span></div>
+                    <div class="wa-voice-bottom"><span class="wa-voice-duration" data-loaded="false" data-url="${urlAttr}">0:00</span><span>${metaHtml}</span></div>
                 </div>
             </div>`;
         }
@@ -529,15 +529,25 @@ async function openCamera() {
         cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: cameraFacing }, audio: false });
         document.getElementById('cameraVideo').srcObject = cameraStream;
         document.getElementById('cameraModal').classList.remove('hidden');
+        
+        // YEH NAYI LINE ADD HUI HAI BACK BUTTON FIX KE LIYE
+        history.pushState({ modal: 'camera' }, ''); 
+        
     } catch (e) {
         document.getElementById('alertMsg').innerText = "Camera error: " + e.message;
         document.getElementById('chatAlertModal').classList.remove('hidden');
     }
 }
-function closeCamera() {
+function closeCamera(back = true) {
     if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
     document.getElementById('cameraModal').classList.add('hidden');
+    
+    // History state clear karne ke liye
+    if (back && history.state && history.state.modal === 'camera') {
+        history.back();
+    }
 }
+
 function switchCamera() {
     cameraFacing = cameraFacing === 'environment' ? 'user' : 'environment';
     openCamera();
@@ -994,6 +1004,13 @@ function clearDraw() {
 //  History Manager
 // ================================================================
 window.addEventListener('popstate', (e) => {
+    // Camera back button fix
+    const camModal = document.getElementById('cameraModal');
+    if (camModal && !camModal.classList.contains('hidden')) {
+        closeCamera(false);
+        return; 
+    }
+
     document.getElementById('imageEditor').classList.add('hidden');
     document.getElementById('imageViewerModal').classList.add('hidden');
     document.getElementById('imagePreviewModal').classList.add('hidden');
@@ -1088,33 +1105,57 @@ function toggleAudio(btn, url) {
     if (!audioData) {
         const container = btn.closest('.wa-voice-bubble');
         const playBtn = btn;
+        const speedBtn = container.querySelector('.wa-speed-btn');
         const waveProgress = container.querySelector('.wa-waveform-progress');
         const waveDot = container.querySelector('.wa-waveform-dot');
         const durationSpan = container.querySelector('.wa-voice-duration');
+        
         playBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>';
         const audio = new Audio(url);
-        audioData = { audio, playBtn, waveProgress, waveDot, durationSpan, container };
+        audioData = { audio, playBtn, speedBtn, waveProgress, waveDot, durationSpan, container };
         window.audioStates[url] = audioData;
+
         audio.addEventListener('canplay', () => {
             playBtn.innerHTML = '<i class="fas fa-pause"></i>';
             container.classList.add('playing');
+            if (speedBtn) speedBtn.style.display = 'block'; // 1x button dikhao
             audio.play();
         });
+        
         audio.addEventListener('pause', () => {
             playBtn.innerHTML = '<i class="fas fa-play"></i>';
             container.classList.remove('playing');
+            if (speedBtn) speedBtn.style.display = 'none'; // 1x button chupao
         });
+        
         audio.addEventListener('ended', () => {
             playBtn.innerHTML = '<i class="fas fa-play"></i>';
             container.classList.remove('playing');
+            if (speedBtn) speedBtn.style.display = 'none'; // 1x button chupao
             waveProgress.style.width = '0%'; waveDot.style.left = '0%';
+            
+            // End par wapis total duration dikhao
+            if (audio.duration && isFinite(audio.duration)) {
+                const m = Math.floor(audio.duration / 60);
+                const s = Math.floor(audio.duration % 60);
+                durationSpan.textContent = `${m}:${s.toString().padStart(2, '0')}`;
+            }
         });
+        
         audio.addEventListener('timeupdate', () => {
             if (audio.duration && isFinite(audio.duration)) {
                 const pct = (audio.currentTime / audio.duration) * 100;
-                waveProgress.style.width = pct + '%'; waveDot.style.left = pct + '%';
+                waveProgress.style.width = pct + '%'; 
+                waveDot.style.left = pct + '%';
+                
+                // Play hote waqt counting (0:01, 0:02)
+                const cur = audio.currentTime;
+                const m = Math.floor(cur / 60);
+                const s = Math.floor(cur % 60);
+                durationSpan.textContent = `${m}:${s.toString().padStart(2, '0')}`;
             }
         });
+        
         audio.addEventListener('loadedmetadata', () => {
             let dur = audio.duration;
             if (!isFinite(dur) || isNaN(dur)) dur = 0;
@@ -1131,15 +1172,17 @@ function toggleAudio(btn, url) {
             };
         }
     } else {
-        const { audio, playBtn, container } = audioData;
+        const { audio, playBtn, container, speedBtn } = audioData;
         if (audio.paused) {
             audio.play();
             playBtn.innerHTML = '<i class="fas fa-pause"></i>';
             container.classList.add('playing');
+            if (speedBtn) speedBtn.style.display = 'block';
         } else {
             audio.pause();
             playBtn.innerHTML = '<i class="fas fa-play"></i>';
             container.classList.remove('playing');
+            if (speedBtn) speedBtn.style.display = 'none';
         }
     }
 }
@@ -1404,6 +1447,27 @@ loadMessages();
         t.innerHTML = html;
         if (q) t.insertAdjacentHTML('beforebegin', q);
     }
+            // YEH NAYA FUNCTION ADD HUA HAI (Duration load karne ke liye)
+    window.audioDurations = {};
+    function loadAudioDuration(el) {
+        const url = el.dataset.url;
+        if (!url) return;
+        if (window.audioDurations[url]) {
+            el.textContent = window.audioDurations[url];
+            return;
+        }
+        const tempAudio = new Audio(url);
+        tempAudio.addEventListener('loadedmetadata', () => {
+            let dur = tempAudio.duration;
+            if (!isFinite(dur) || isNaN(dur)) return;
+            const m = Math.floor(dur / 60);
+            const s = Math.floor(dur % 60);
+            const formatted = `${m}:${s.toString().padStart(2, '0')}`;
+            window.audioDurations[url] = formatted;
+            el.textContent = formatted;
+        });
+    }
+
     function decorate() {
         observer.disconnect();
         const map = new Map(readCache().map(m => [String(m.id), m]));
@@ -1421,6 +1485,14 @@ loadMessages();
             b.classList.toggle('tail', s !== lastSender); lastSender = s;
             const t = b.querySelector('.bubble-text');
             if (t && !t.dataset.d) { t.dataset.d = 1; enhance(t); }
+
+            // YEH 3 LINES NAYI ADD HUI HAIN (Duration pehle se dikhane ke liye)
+            const vd = b.querySelector('.wa-voice-duration[data-loaded="false"]');
+            if (vd) {
+                vd.dataset.loaded = 'true';
+                loadAudioDuration(vd);
+            }
+
         });
         observer.observe(box, { childList: true, subtree: true });
     }
