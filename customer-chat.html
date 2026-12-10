@@ -12,20 +12,28 @@
 </head>
 <body class="fixed inset-0 flex flex-col overflow-hidden bg-[#e5ddd5]">
 
-    <!-- Header -->
-    <header class="bg-[#075e54] p-4 text-white flex items-center shadow-md shrink-0 z-10">
-        <i class="fas fa-arrow-left mr-4 cursor-pointer text-lg" onclick="selectionMode ? cancelSelection() : history.back()"></i>
-        <div id="headerInfo" class="flex-1 min-w-0">
-            <h1 id="headerTitle" class="font-bold text-sm uppercase tracking-tight truncate">Customer Chat</h1>
-            <p class="text-[10px] opacity-80 flex items-center gap-1">
-                <span id="statusDot" class="status-dot status-online"></span>
-                <span id="statusText">Online</span>
-            </p>
+        <!-- Header (WhatsApp style) -->
+    <header class="wa-header">
+        <i class="fas fa-arrow-left wa-back" onclick="selectionMode ? cancelSelection() : history.back()"></i>
+
+        <div id="headerInfo" class="wa-header-info">
+            <img id="headerAvatar" src="https://ui-avatars.com/api/?name=Customer&background=128c7e&color=fff" class="wa-avatar" alt="avatar">
+            <div class="wa-header-text">
+                <h1 id="headerTitle" class="wa-name">Customer</h1>
+                <p id="statusText" class="wa-status">Online</p>
+            </div>
         </div>
-        <div id="selectionBar" class="hidden flex items-center gap-3">
-            <span id="selectionCount" class="text-sm font-bold">0 selected</span>
-            <button onclick="deleteSelected()" class="w-9 h-9 rounded-full bg-red-500/90 flex items-center justify-center"><i class="fas fa-trash text-sm"></i></button>
-            <button onclick="cancelSelection()" class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center"><i class="fas fa-times text-sm"></i></button>
+
+        <div id="selectionBar" class="hidden wa-selection-bar">
+            <span id="selectionCount">0 selected</span>
+            <button onclick="deleteSelected()"><i class="fas fa-trash"></i></button>
+            <button onclick="cancelSelection()"><i class="fas fa-times"></i></button>
+        </div>
+
+        <div id="headerActions" class="wa-header-actions">
+            <button onclick="showWaToast('Video call coming soon')"><i class="fas fa-video"></i></button>
+            <button onclick="showWaToast('Voice call coming soon')"><i class="fas fa-phone"></i></button>
+            <button onclick="alert('Menu: Search / Clear chat / Export / Block')"><i class="fas fa-ellipsis-v"></i></button>
         </div>
     </header>
 
@@ -33,13 +41,13 @@
     <main id="chatBox" class="chat-box chat-bg flex-1 p-4 flex flex-col gap-2 overflow-y-auto min-h-0"></main>
 
     <!-- Footer -->
-        <footer id="mainFooter">
-        <button onclick="openAttachmentMenu()" class="footer-icon-btn"><i class="fas fa-plus"></i></button>
-        <button onclick="openCamera()" class="footer-icon-btn"><i class="fas fa-camera"></i></button>
+            <footer id="mainFooter">
         <input type="file" id="fileInp" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip" multiple onchange="handleFilePick(this)">
 
         <div class="msg-input-wrapper">
-            <textarea id="msgInp" oninput="toggleButtons(); autoHeight(this)" placeholder="Type a message" rows="1"></textarea>
+            <textarea id="msgInp" oninput="toggleButtons(); autoHeight(this)" placeholder="Message" rows="1"></textarea>
+            <button onclick="openAttachmentMenu()" class="footer-icon-btn in-input"><i class="fas fa-paperclip"></i></button>
+            <button onclick="openCamera()" class="footer-icon-btn in-input" id="camBtn"><i class="fas fa-camera"></i></button>
         </div>
 
         <div class="action-btn-wrapper">
