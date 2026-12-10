@@ -559,7 +559,13 @@ function capturePhoto() {
     c.getContext('2d').drawImage(v, 0, 0);
     c.toBlob(blob => {
         const file = new File([blob], 'camera.jpg', { type: 'image/jpeg' });
-        closeCamera(); openMediaPreview(file);
+        
+        // Camera band karein lekin history ko touch na karein (false pass karein)
+        closeCamera(false); 
+        
+        // Preview kholain aur history state ko replace karne ka keh dein (true pass karein)
+        openMediaPreview(file, true); 
+        
     }, 'image/jpeg', 0.92);
 }
 
@@ -574,13 +580,13 @@ function handleFilePick(input) {
     setTimeout(() => { try { input.value = ''; } catch (e) {} }, 1000);
 }
 
-function openMediaPreview(file) {
+function openMediaPreview(file, replaceState = false) {
     try {
         previewFile = file;
         const type = getTypeFromFile(file);
         const imgEl = document.getElementById('previewImg');
         const docEl = document.getElementById('docPreviewImg');
-        const editBtns = document.getElementById('previewEditBtns'); // Plural ID use ki hai
+        const editBtns = document.getElementById('previewEditBtns'); 
 
         if (type === 'image') {
             imgEl.src = URL.createObjectURL(file);
@@ -620,7 +626,14 @@ function openMediaPreview(file) {
 
         document.getElementById('captionInput').value = '';
         document.getElementById('imagePreviewModal').classList.remove('hidden');
-        history.pushState({ modal: 'preview', depth: 1 }, '');
+        
+        // AGAR CAMERA SE AAYA HAI TOH HISTORY REPLACE KAREIN, WARNA NAYI PUSH KAREIN
+        if (replaceState) {
+            history.replaceState({ modal: 'preview', depth: 1 }, '');
+        } else {
+            history.pushState({ modal: 'preview', depth: 1 }, '');
+        }
+
     } catch (e) {
         console.error('Preview Error:', e);
         showWaToast('Preview error: ' + e.message);
