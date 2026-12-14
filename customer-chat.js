@@ -351,6 +351,7 @@ async function retryTextSend(id) {
     try {
         const { data, error } = await _supabase.from('order_chats').insert([{
             order_id: orderId, sender_phone: riderPhone,
+            receiver_phone: customerPhone,
             message: msg.message, type: 'text', file_url: null, status: 'sent'
         }]).select().single();
         if (error) throw error;
@@ -359,12 +360,13 @@ async function retryTextSend(id) {
         if (!c.some(m => m.id === data.id)) { c.push(data); writeCache(c); }
         document.querySelector(`[data-mid="${tempId}"]`)?.remove();
         appendBubble(data);
+
+        triggerOrderPush(msg.message, 'text');
     } catch (e) {
         const b = document.querySelector(`[data-mid="${tempId}"]`);
         if (b) b.outerHTML = renderBubble({ ...tempMsg, status: 'failed' });
     }
 }
-
 // ================================================================
 //  UPLOAD & SEND
 // ================================================================
@@ -391,12 +393,13 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
         }
     }
 
-    if (success) {
+        if (success) {
         removeTempFromCache(tempId);
         delete pendingUploads[tempId];
 
         const { data, error } = await _supabase.from('order_chats').insert([{
             order_id: orderId, sender_phone: riderPhone,
+            receiver_phone: customerPhone,
             message: caption || file.name, type, file_url: url, status: 'sent'
         }]).select().single();
 
@@ -430,6 +433,8 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
                 appendBubble({ ...data, _fileSize: file.size });
             }
             if (localUrl) URL.revokeObjectURL(localUrl);
+
+            triggerOrderPush(caption || file.name, type, url);
         } else if (error) {
             const b = document.querySelector(`[data-mid="${tempId}"]`);
             if (b) b.outerHTML = renderBubble({ ...tempMsg, file_url: localUrl, status: 'failed' });
@@ -441,7 +446,6 @@ async function uploadAndSend(file, type, caption = '', existingId = null) {
         if (idx > -1) { cache[idx].status = 'failed'; writeCache(cache); }
     }
 }
-
 // ================================================================
 //  Load & Send
 // ================================================================
@@ -485,8 +489,9 @@ async function sendMsg(type, content = '', fUrl = null) {
 
     try {
         const { data, error } = await _supabase.from('order_chats').insert([{
-            order_id: orderId, sender_phone: riderPhone, message: text,
-            type: 'text', file_url: null, status: 'sent'
+            order_id: orderId, sender_phone: riderPhone,
+            receiver_phone: customerPhone,
+            message: text, type: 'text', file_url: null, status: 'sent'
         }]).select().single();
         if (error) throw error;
         const oldBubble = document.querySelector(`[data-mid="${tempId}"]`);
@@ -499,6 +504,8 @@ async function sendMsg(type, content = '', fUrl = null) {
             const meta = oldBubble.querySelector('.bubble-meta');
             if (meta) meta.innerHTML = `${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} <i class="fas fa-check"></i>`;
         } else appendBubble(data);
+
+        triggerOrderPush(text, 'text');
     } catch (e) {
         const b = document.querySelector(`[data-mid="${tempId}"]`);
         if (b) b.outerHTML = renderBubble({ ...tempMsg, status: 'failed' });
@@ -510,12 +517,16 @@ async function sendMsg(type, content = '', fUrl = null) {
 async function sendUploadedMedia(type, url, messageText = '') {
     try {
         const { data, error } = await _supabase.from('order_chats').insert([{
-            order_id: orderId, sender_phone: riderPhone, message: messageText,
+            order_id: orderId, sender_phone: riderPhone,
+            receiver_phone: customerPhone,
+            message: messageText,
             type, file_url: url, status: 'sent'
         }]).select().single();
         if (error) throw error;
         const cache = readCache();
         if (!cache.some(m => m.id === data.id)) { cache.push(data); writeCache(cache); appendBubble(data); }
+
+        triggerOrderPush(messageText, type, url);
     } catch (e) { showWaToast('Send failed: ' + e.message); }
 }
 
@@ -1447,6 +1458,71 @@ async function getOrderInfo() {
 getOrderInfo();
 loadMessages();
 
+// ============================================================
+// PUSH NOTIFICATION SUPPORT (RIDER → CUSTOMER)
+// ============================================================
+let customerPhone = null;
+
+async function resolveCustomerPhone() {
+    if (!orderId) return;
+    try {
+        const { data: order } = await _supabase.from('orders')
+            .select('*').eq('id', orderId).maybeSingle();
+        if (order) {
+            customerPhone =
+                order.customer_phone ||
+                order.user_phone ||
+                order.buyer_phone ||
+                order.phone || null;
+        }
+        if (!customerPhone) {
+            const { data } = await _supabase.from('order_chats')
+                .select('sender_phone, receiver_phone')
+                .eq('order_id', orderId)
+                .order('created_at', { ascending: false })
+                .limit(50);
+            if (data) {
+                for (const row of data) {
+                    const s = (row.sender_phone || '').trim();
+                    const r = (row.receiver_phone || '').trim();
+                    if (s && s !== riderPhone) { customerPhone = s; break; }
+                    if (r && r !== riderPhone) { customerPhone = r; break; }
+                }
+            }
+        }
+        console.log('Resolved customerPhone:', customerPhone);
+    } catch (e) { console.warn('resolveCustomerPhone failed:', e); }
+}
+
+async function triggerOrderPush(text, msgType, fileUrl = null) {
+    try {
+        if (!customerPhone) await resolveCustomerPhone();
+        if (!customerPhone || customerPhone === riderPhone) {
+            console.warn('Push skipped: customerPhone not resolved');
+            return;
+        }
+        let preview = text || '';
+        if (msgType === 'image') preview = '📷 Photo';
+        else if (msgType === 'video') preview = '🎥 Video';
+        else if (msgType === 'voice' || msgType === 'audio') preview = '🎤 Voice message';
+        else if (msgType === 'document' || msgType === 'file') preview = '📄 Document';
+
+        const { data, error } = await _supabase.functions.invoke('send-push-notification', {
+            body: {
+                mode: 'order_chat',
+                order_id: orderId,
+                sender_phone: riderPhone,
+                receiver_phone: customerPhone,
+                content: preview,
+                type: msgType
+            }
+        });
+        console.log('PUSH RESPONSE', data, error);
+    } catch (e) { console.warn('Push trigger failed:', e); }
+}
+
+// page load pe customer phone resolve karo
+resolveCustomerPhone();
 // ================================================================
 //  WhatsApp Extras — Reply, Typing, Seen, Emoji, Smart Scroll
 // ================================================================
