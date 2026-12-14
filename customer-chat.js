@@ -7,7 +7,12 @@ const _supabase = supabase.createClient(SB_URL, SB_KEY);
 
 const urlParams = new URLSearchParams(window.location.search);
 const orderId = urlParams.get('id');
-const riderPhone = localStorage.getItem('rider_phone') || 'Rider';
+const riderPhone = (localStorage.getItem('rider_phone') || '').trim();
+if (!riderPhone) {
+    alert('Session expired. Please login again.');
+    location.replace('index.html');
+    throw new Error('Missing rider_phone');
+}
 const riderAvatar = localStorage.getItem('rider_avatar') || 'https://ui-avatars.com/api/?name=Rider&background=128c7e&color=fff';
 
 let mediaRecorder;
